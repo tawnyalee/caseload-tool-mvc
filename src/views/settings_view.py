@@ -19,7 +19,9 @@ from typing import Callable, Dict, List, Optional, Tuple
 import customtkinter as ctk
 
 from src.models.group import DEFAULT_TASK_EMAIL_SUBJECT, Group
+from src.services.course_resources import clean_resources, new_resource_id, resource_problems
 from src.services.task_emails import support_label
+from src.views.email_change_confirm import confirm_email_change
 from src.views.template_editor_modal import TemplateEditorModal
 
 NO_EMAIL = "(no email)"
@@ -99,7 +101,55 @@ class _GroupCard(ctk.CTkFrame):
         self.emails_frame.grid(row=5, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 10))
         self.task_count_entry.bind("<KeyRelease>", lambda _event: self._rebuild_email_rows())
 
+        self._build_resources_section()
         self._refresh_enabled()
+
+    def _build_resources_section(self) -> None:
+        """Links for this course's emails, a title and a URL each, as many as
+        the professor wants (developer, 2026-12-17). Each keeps an internal
+        ID from the moment it's added, which is what emails point to."""
+        self.resources_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.resources_frame.grid(row=6, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 10))
+        ctk.CTkLabel(
+            self.resources_frame, text="Resources — links you can add to any email from Insert Field:",
+            font=ctk.CTkFont(weight="bold"), wraplength=520, justify="left",
+        ).pack(anchor="w", pady=(4, 2))
+        self.resource_rows_frame = ctk.CTkFrame(self.resources_frame, fg_color="transparent")
+        self.resource_rows_frame.pack(fill="x")
+        self._resource_rows: List[dict] = []
+        for resource in self.group.resources:
+            self.add_resource_row(resource)
+        ctk.CTkButton(
+            self.resources_frame, text="➕ Add Resource", width=120, command=self.add_resource_row,
+        ).pack(anchor="w", pady=(4, 0))
+
+    def add_resource_row(self, resource: Optional[dict] = None) -> dict:
+        resource = resource or {}
+        frame = ctk.CTkFrame(self.resource_rows_frame, fg_color="transparent")
+        frame.pack(fill="x", pady=2)
+        title_entry = ctk.CTkEntry(frame, width=200, placeholder_text="Title, e.g. Task 3 Guide")
+        title_entry.insert(0, resource.get("title", ""))
+        title_entry.pack(side="left", padx=(10, 4))
+        url_entry = ctk.CTkEntry(frame, width=300, placeholder_text="https://...")
+        url_entry.insert(0, resource.get("url", ""))
+        url_entry.pack(side="left", padx=4)
+        row = {"id": resource.get("id") or new_resource_id(), "title": title_entry, "url": url_entry, "frame": frame}
+        ctk.CTkButton(
+            frame, text="✖ Remove", width=80, fg_color="transparent", border_width=1,
+            text_color=("black", "white"), command=lambda: self._remove_resource_row(row),
+        ).pack(side="left", padx=4)
+        self._resource_rows.append(row)
+        return row
+
+    def _remove_resource_row(self, row: dict) -> None:
+        row["frame"].destroy()
+        self._resource_rows.remove(row)
+
+    def _read_resources(self) -> List[dict]:
+        return clean_resources([
+            {"id": row["id"], "title": row["title"].get(), "url": row["url"].get()}
+            for row in self._resource_rows
+        ])
 
     def _set_choices(self, templates: List[Tuple[str, str]]) -> None:
         # Dropdowns show names but store IDs (never look templates up by name).
@@ -128,6 +178,23 @@ class _GroupCard(ctk.CTkFrame):
         self._email_widgets = {}  # so the rebuild keeps this choice, not the old dropdown's
         self._rebuild_email_rows()
 
+    @staticmethod
+    def _watch_email_choice(dropdown: ctk.CTkOptionMenu, where: str) -> None:
+        """A professor's pick in this row asks first; No puts the old email
+        back. What the row showed is kept on the dropdown itself, since rows
+        are rebuilt whenever the task count or OA changes."""
+        dropdown.shown_choice = dropdown.get()
+
+        def _chosen(choice: str) -> None:
+            if choice == dropdown.shown_choice:
+                return
+            if confirm_email_change(where, dropdown.shown_choice, choice):
+                dropdown.shown_choice = choice
+            else:
+                dropdown.set(dropdown.shown_choice)
+
+        dropdown.configure(command=_chosen)
+
     def _open_editor(self, task_number: int, is_new: bool) -> None:
         widget = self._oa_widget if task_number == OA_ROW else self._email_widgets[task_number]
         template_id = None if is_new else self._choice_to_id.get(widget.get())
@@ -139,6 +206,10 @@ class _GroupCard(ctk.CTkFrame):
         course_state = "normal" if is_course else "disabled"
         for widget in (self.course_code_entry, self.has_tasks_box, self.has_oa_box):
             widget.configure(state=course_state)
+        if is_course:
+            self.resources_frame.grid()
+        else:
+            self.resources_frame.grid_remove()  # kept, just hidden, like the task emails
         tasks_on = is_course and self.has_tasks_var.get() == "on"
         self.task_count_entry.configure(state="normal" if tasks_on else "disabled")
         self.sequential_box.configure(state="normal" if tasks_on else "disabled")
@@ -199,6 +270,7 @@ class _GroupCard(ctk.CTkFrame):
             saved = self._email_values.get(Group.task_email_key(number, sequential), {})
             dropdown = ctk.CTkOptionMenu(self.emails_frame, values=choices, width=135)
             dropdown.set(self._id_to_choice.get(saved.get("template_id", ""), NO_EMAIL))
+            self._watch_email_choice(dropdown, f"{self.group.name} - {label}")
             dropdown.grid(row=i, column=1, sticky="w", padx=4, pady=2)
             ctk.CTkButton(
                 self.emails_frame, text="➕ New", width=60, command=lambda n=number: self._open_editor(n, True),
@@ -222,6 +294,7 @@ class _GroupCard(ctk.CTkFrame):
         )
         dropdown = ctk.CTkOptionMenu(frame, values=[NO_EMAIL] + list(self._choice_to_id), width=135)
         dropdown.set(self._id_to_choice.get(self._oa_template_id, NO_EMAIL))
+        self._watch_email_choice(dropdown, f"{self.group.name} - OA passed email")
         dropdown.grid(row=0, column=1, sticky="w", padx=4, pady=2)
         ctk.CTkButton(frame, text="➕ New", width=60, command=lambda: self._open_editor(OA_ROW, True)).grid(
             row=0, column=2, padx=2, pady=2
@@ -249,6 +322,9 @@ class _GroupCard(ctk.CTkFrame):
                 task_count = int(count_text)
             else:
                 problems.append(f"{self.group.name}: enter how many tasks (a whole number, 1 or more).")
+        resources = self._read_resources()
+        if is_course:
+            problems.extend(resource_problems(self.group.name, resources))
         self._capture_email_rows()
         return {
             "task_emails": dict(self._email_values),
@@ -259,6 +335,7 @@ class _GroupCard(ctk.CTkFrame):
             "has_objective_assessment": is_course and self.has_oa_var.get() == "on",
             "sequential_tasks": self.sequential_var.get() == "on",
             "oa_email_template_id": self._oa_template_id,
+            "resources": resources,
             "problems": problems,
         }
 

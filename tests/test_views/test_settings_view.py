@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 import customtkinter as ctk
 
@@ -42,7 +44,8 @@ def test_saving_returns_settings_by_group_id_with_tasks_and_oa_together(ctk_root
         assert view.save() is True
         assert saved == [{"G1": {"is_course": True, "course_code": "D424", "has_tasks": True,
                                  "task_count": 4, "has_objective_assessment": True, "task_emails": {},
-                                 "sequential_tasks": True, "oa_email_template_id": ""}}]
+                                 "sequential_tasks": True, "oa_email_template_id": "",
+                                     "resources": []}}]
     finally:
         view.destroy()
 
@@ -241,5 +244,89 @@ def test_a_course_with_an_oa_has_an_oa_passed_email_row_that_saves_by_template_i
         card.has_oa_var.set("off"); card._refresh_enabled()
         assert card._oa_widget is None  # no OA, no row; the choice is kept
         assert card.read()["oa_email_template_id"] == "T1"
+    finally:
+        view.destroy()
+
+
+def test_picking_a_different_task_email_asks_and_no_keeps_the_old_one(ctk_root):
+    group = _course(3, task_emails={"1": {"template_id": "T2", "subject": "On to Task 2"}})
+    view = SettingsView(ctk_root, groups=[group], on_save=lambda *_: None, templates=TEMPLATES)
+    try:
+        dropdown = view.cards[0]._email_widgets[1]
+        with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=False) as ask:
+            dropdown._dropdown_callback("Task 3 tips")  # what a professor's pick does
+        assert "From: Task 2 tips" in ask.call_args[0][1] and "To: Task 3 tips" in ask.call_args[0][1]
+        assert dropdown.get() == "Task 2 tips"
+
+        with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True):
+            dropdown._dropdown_callback("Task 3 tips")
+        assert dropdown.get() == "Task 3 tips"
+
+        with patch("src.views.email_change_confirm.messagebox.askyesno") as ask:
+            dropdown._dropdown_callback("Task 3 tips")  # same email again: nothing to ask
+        ask.assert_not_called()
+    finally:
+        view.destroy()
+
+
+def test_picking_a_different_oa_email_asks_first(ctk_root):
+    group = Group(name="D424", group_id="G1", is_course=True, course_code="D424", has_objective_assessment=True)
+    view = SettingsView(ctk_root, groups=[group], on_save=lambda *_: None, templates=[("T1", "OA congrats")])
+    try:
+        dropdown = view.cards[0]._oa_widget
+        with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=False) as ask:
+            dropdown._dropdown_callback("OA congrats")
+        assert "D424 - OA passed email" in ask.call_args[0][1]
+        assert view.cards[0].read()["oa_email_template_id"] == ""
+    finally:
+        view.destroy()
+
+
+def test_a_course_can_have_no_resources_or_many_each_with_an_internal_id(ctk_root):
+    saved = []
+    view = SettingsView(ctk_root, groups=[_course(3)], on_save=lambda values, _problems: saved.append(values))
+    try:
+        card = view.cards[0]
+        assert card.read()["resources"] == []
+        first, second = card.add_resource_row(), card.add_resource_row()
+        first["title"].insert(0, "Task 3 Guide"); first["url"].insert(0, "https://example.test/t3")
+        second["title"].insert(0, "Checklist"); second["url"].insert(0, "https://example.test/list")
+        view.save()
+        resources = saved[0]["G1"]["resources"]
+        assert [r["title"] for r in resources] == ["Task 3 Guide", "Checklist"]
+        assert resources[0]["id"] == first["id"] and resources[0]["id"] != resources[1]["id"]
+
+        card._remove_resource_row(second)
+        assert [r["title"] for r in card.read()["resources"]] == ["Task 3 Guide"]
+    finally:
+        view.destroy()
+
+
+def test_a_resource_with_no_real_url_is_listed_and_that_course_isnt_saved(ctk_root):
+    saved, listed = [], []
+    view = SettingsView(
+        ctk_root, groups=[_course(3)],
+        on_save=lambda values, problems: (saved.append(values), listed.extend(problems)),
+    )
+    try:
+        row = view.cards[0].add_resource_row()
+        row["title"].insert(0, "Guide"); row["url"].insert(0, "example.test")
+        view.save()
+        assert "G1" not in saved[0]
+        assert any("needs a full URL" in p for p in listed)
+    finally:
+        view.destroy()
+
+
+def test_saved_resources_show_again_and_hide_when_not_a_course(ctk_root):
+    guide = {"id": "a1b2c3d4e5", "title": "Guide", "url": "https://example.test"}
+    group = _course(3)
+    group.resources = [guide]
+    view = SettingsView(ctk_root, groups=[group], on_save=lambda *_: None)
+    try:
+        card = view.cards[0]
+        assert card.read()["resources"] == [guide]
+        card.is_course_var.set("off"); card._refresh_enabled()
+        assert not card.resources_frame.winfo_ismapped() and card.resources_frame.grid_info() == {}
     finally:
         view.destroy()

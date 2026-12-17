@@ -5,6 +5,7 @@ from src.views.template_editor_modal import TemplateEditorModal
 from src.views.filter_row import FilterRow
 from src.views.date_picker import DatePickerEntry
 from src.views.merge_field_picker import create_merge_field_menu
+from src.views.email_change_confirm import confirm_email_change
 from src.services.filterable_fields import FILTERABLE_FIELDS, Operator
 from src.services.outlook_signature_provider import get_signature_names_or_fallback
 from src.services.text_sender import MAX_TEXT_LENGTH
@@ -589,10 +590,18 @@ class AddActionView(ctk.CTkFrame):
             self.email_body_dropdown.set(selected_name)
         else:
             self.email_body_dropdown.set("New / Custom Template")
+        self._shown_template_choice = self.email_body_dropdown.get()
 
         self._update_delete_template_button_state()
 
     def _on_template_dropdown_changed(self, selected_name: str):
+        """A professor's pick asks first; No puts the old email back."""
+        previous = self._shown_template_choice
+        if selected_name != previous:
+            if confirm_email_change("this Action", previous, selected_name):
+                self._shown_template_choice = selected_name
+            else:
+                self.email_body_dropdown.set(previous)
         self._update_delete_template_button_state()
 
     def _update_delete_template_button_state(self):
@@ -705,7 +714,13 @@ class AddActionView(ctk.CTkFrame):
         template_row = ctk.CTkFrame(self.email_container, fg_color="transparent")
         template_row.pack(anchor="w", padx=10, pady=(2, 10))
 
-        self.email_body_dropdown = ctk.CTkComboBox(template_row, values=["New / Custom Template"], width=220, command=self._on_template_dropdown_changed)
+        # Read-only: typing into it changed the email with no confirm (and a
+        # typed name matched no email at all).
+        self.email_body_dropdown = ctk.CTkComboBox(
+            template_row, values=["New / Custom Template"], width=220,
+            command=self._on_template_dropdown_changed, state="readonly",
+        )
+        self._shown_template_choice = "New / Custom Template"
         self.email_body_dropdown.pack(side="left", padx=(0, 5))
 
         self.btn_new_template = ctk.CTkButton(template_row, text="➕ New", width=60, command=self._on_new_template_click)
@@ -752,8 +767,9 @@ class AddActionView(ctk.CTkFrame):
         are created."""
         on = self.use_task_emails_var.get() == "on"
         state = "disabled" if on else "normal"
-        for widget in (self.email_subject, self.subject_merge_field_menu, self.email_body_dropdown):
+        for widget in (self.email_subject, self.subject_merge_field_menu):
             widget.configure(state=state)
+        self.email_body_dropdown.configure(state="disabled" if on else "readonly")
         if on:
             self.task_emails_hint.pack(anchor="w", padx=30, pady=(0, 8), after=self.chk_task_emails)
         else:

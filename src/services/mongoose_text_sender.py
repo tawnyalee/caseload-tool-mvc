@@ -34,7 +34,7 @@ from src.services.browser_launch import (
 )
 from src.services.mongoose_browser_session import MONGOOSE_URL
 from src.services.mongoose_compose import (
-    LOGGED_IN_SELECTOR, NoMongooseMatch, ScheduledText, compose_scheduled_text,
+    LOGGED_IN_SELECTOR, NOT_FOUND_TEXT, NoMongooseMatch, ScheduledText, compose_scheduled_text,
 )
 from src.services.text_scheduling import NoTimeZoneError, shared_send_time, student_zone
 from src.services.text_sender import TextOutcome, TextSender, TextSkipped
@@ -229,10 +229,7 @@ class MongooseTextSender(TextSender):
         outcomes = []
         for student in students:
             if student.texting_contact_id in missing:
-                outcomes.append(TextOutcome(student, "skipped", (
-                    "Not found in this Mongoose department (they may have opted out of texts) "
-                    f"({student.course_code})"
-                )))
+                outcomes.append(TextOutcome(student, "skipped", f"{NOT_FOUND_TEXT} ({student.course_code})"))
                 continue
             when = f"{describe_time(send_at.astimezone(student_zone(student.timezone)))} student time"
             if self.mode == DRY_RUN:

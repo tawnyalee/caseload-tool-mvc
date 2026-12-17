@@ -55,6 +55,7 @@ class GroupRepository:
             task_emails=item.get("task_emails", {}),
             sequential_tasks=item.get("sequential_tasks", True),
             oa_email_template_id=item.get("oa_email_template_id", ""),
+            resources=item.get("resources", []),
         )
 
     def save_groups(self, groups: List[Group]) -> None:
@@ -73,6 +74,7 @@ class GroupRepository:
                 "task_emails": g.task_emails,
                 "sequential_tasks": g.sequential_tasks,
                 "oa_email_template_id": g.oa_email_template_id,
+                "resources": g.resources,
             }
             for g in groups
         ]

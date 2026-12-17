@@ -374,3 +374,31 @@ def test_text_length_count_turns_into_a_warning_past_150(ctk_root):
     view.text_body.insert("end", "x")
     view._update_text_length()
     assert view.text_length_label.cget("text") == "151 of 150 characters - too long, please shorten it"
+
+
+def _view_with_two_emails(ctk_root, tmp_path):
+    repo = TemplateRepository(file_path=str(tmp_path / "templates.json"))
+    hiya, bye = EmailTemplate(name="Hiya", body="Hi"), EmailTemplate(name="Bye", body="Bye")
+    repo.save(hiya)
+    repo.save(bye)
+    action_data = {"id": "ACT-1", "name": "Test Action", "template_id": hiya.id}
+    return AddActionView(master=ctk_root, controller=MockControllerWithTemplates(repo), action_data=action_data), bye
+
+
+def test_picking_a_different_email_asks_and_no_keeps_the_old_one(ctk_root, tmp_path):
+    view, bye = _view_with_two_emails(ctk_root, tmp_path)
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=False) as ask:
+        view.email_body_dropdown._dropdown_callback("Bye")  # what a professor's pick does
+    assert "From: Hiya" in ask.call_args[0][1] and "To: Bye" in ask.call_args[0][1]
+    assert view.email_body_dropdown.get() == "Hiya"
+
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True):
+        view.email_body_dropdown._dropdown_callback("Bye")
+    assert view.get_action_data()["template_id"] == bye.id
+
+
+def test_opening_an_action_never_asks_and_the_email_box_cannot_be_typed_in(ctk_root, tmp_path):
+    with patch("src.views.email_change_confirm.messagebox.askyesno") as ask:
+        view, _bye = _view_with_two_emails(ctk_root, tmp_path)
+    ask.assert_not_called()
+    assert view.email_body_dropdown.cget("state") == "readonly"

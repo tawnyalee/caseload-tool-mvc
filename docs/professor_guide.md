@@ -68,7 +68,7 @@ An **Action** is one kind of outreach, such as "Day 3 Follow Up". Click **+ Add 
 
 1. **Action Name** — what you'll see in the list.
 2. **Select Communication Method(s)** — check **Send Email**, **Send Text**, or both. (Texting is new; see "Texting" below.)
-3. **Email Details** — the subject, your **Outlook signature**, and the email body (choose a template, or create one with **➕ New**).
+3. **Email Details** — the subject, your **Outlook signature**, and the email body (choose a template, or create one with **➕ New**). Choosing a different email asks **Are you sure?** first, here and in every email row in **⚙ Settings**; **No** keeps the email you had. **✏️ Edit** changes that email everywhere it's used, then says **Message successfully changed.**
 4. **Select Filters for Roster** — **➕ Add Filter Rule** narrows who it goes to (course, task status, dates, momentum, and more). With no filters, it goes to everyone in the group's course (or your whole caseload, for an Action in General).
 5. **Note Details** — what to record in Salesforce after the email is sent: the note subject and body, plus an optional **follow-up note** for the roster view. These fields are only available when Send Email is checked.
 6. **Is Group Welcome Email** — check this on the one Action per group that **✉️ Send Welcome Emails** should run.
@@ -112,6 +112,17 @@ Use **Insert Field** while writing an email subject or body to add details that 
 - **Last Submitted Task** — `{{last_submitted_task}}`
 - **Last Passed Task** — `{{last_passed_task}}` (blank unless the student's most recent submission passed)
 - **Next Task** — `{{next_task}}`
+- **Current Task** — `{{current_task}}`: the first task they haven't passed. A task sent back for revisions, or submitted and not graded yet, still counts, so "Passed Task 2" means Task 3 and "Task 2 needs revisions" means Task 2. In a course where tasks can be done in any order, it's the task sent back for revisions, otherwise the lowest task they haven't submitted. Blank once they've passed the last task.
+
+### Course resources
+
+Links you use often, such as a task guide or a checklist, can be saved once per course and added to any email.
+
+1. In **⚙ Settings**, on the course's card, click **➕ Add Resource**. Enter a **title** (what the student sees) and the full **URL** (starting with https://). Add as many as you like, or none. **✖ Remove** deletes one.
+2. Click **💾 Save Settings**.
+3. When writing an email, open **Insert Field** and pick the resource, listed as "D424 — Task 3 Guide". The email shows something like `{{resource:Task 3 Guide|a1b2c3d4e5}}` while you edit; each student gets a clickable link.
+
+Change a resource's title or URL in Settings, and every email using it sends the new one from then on. If you remove a resource that an email still uses, the review window shows **[missing resource: …]**, and that email isn't sent, so you can fix it. In notes and texts, a resource appears as its title and URL.
 
 ## Sending
 
@@ -121,7 +132,7 @@ There are six ways to send. Every one shows you exactly who will be contacted fi
 - **✉️ Send Welcome Emails** (Dashboard) — runs each group's welcome Action. The review window shows each course's message before anything sends.
 - **🎯 Send Task Emails** (Dashboard) — emails students who just passed a task, using your course settings.
 - **🎓 Send OA Emails** (Dashboard) — emails students who passed an OA and closes their Essential Action with a note.
-- **🗂️ Run Action Batch** (Dashboard) — runs several Actions in an order you choose. **💾 Save Batch** keeps a combination you use often; pick it later from **Saved Batches**. The list also offers **Dashboard — Welcome Emails**, **Dashboard — Task Emails** and **Dashboard — OA Emails**, which do exactly what their Dashboard buttons do. Task Emails uses the Dashboard's **Days to look back** box. You review everything in one window before anything sends.
+- **🗂️ Run Action Batch** (Dashboard) — runs several Actions in an order you choose. **💾 Save Batch** keeps a combination you use often; pick it later from **Saved Batches**. The list also offers **Dashboard — Welcome Emails**, **Dashboard — Task Emails** and **Dashboard — OA Emails**, which do exactly what their Dashboard buttons do. Task Emails uses the Dashboard's **Days to look back** box. You review everything in one window before anything sends: each section shows the email its first student gets, starting with the saved email's name, so you can check it's the right one.
 - **📤 Send Email to All Students** (Dashboard) — a one-off email, such as a class cancellation, with an optional note.
 
 ### The review window
@@ -162,7 +173,7 @@ Texting is **new and still being tested**. When an Action has **Send Text** chec
 - **The app schedules each text itself.** It fills in the students, message, name, date and time, then clicks **Schedule**. If Mongoose doesn't close the form afterward, those texts are listed as failed, with a screenshot, so you can check them in Mongoose.
 - The **Text Subject** becomes the text's **Message Name** in Mongoose. Fields like **{{student_name}}** work in the text and its subject.
 - A text can be at most **150 characters**. The Action shows a live count, and Save Action refuses a longer one. Fields like {{student_name}} count as written, so leave some room: if a filled-in text comes out over 150, that student is skipped and listed in the results.
-- A student is **skipped and listed** in the results when the app can't place them safely: no texting ID (try **↻ Refresh Caseload**), no time zone, or not found in that course's Mongoose department (for example, they opted out). The rest of the class still gets the message. Text those students by hand if needed.
+- A student is **skipped and listed** in the results when the app can't place them safely: no texting ID (try **↻ Refresh Caseload**), no time zone, or not found in that course's Mongoose department (for example, they opted out). The app searches for each student for up to 30 seconds, and twice, before deciding they aren't there. The rest of the class still gets the message. Text those students by hand if needed.
 - Texts never write a Salesforce note — Mongoose notes them itself.
 - The app finishes every student's email and note first, across a whole batch. Only then does it open Mongoose for the texts, one message per course. A text problem can't stop an email or a note. If Mongoose can't be opened, those texts are listed as skipped.
 

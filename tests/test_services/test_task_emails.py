@@ -367,7 +367,14 @@ def test_preview_shows_a_welcome_actions_filled_in_email_and_text():
 
     preview = runner.preview_for(action, _student())
 
-    assert preview == "Subject: Welcome, Jane\n\nHere are the Task 3 tips.\n\nText: Hi Jane"
+    assert preview == "Email: Task 3 email\nSubject: Welcome, Jane\n\nHere are the Task 3 tips.\n\nText: Hi Jane"
+
+
+def test_preview_of_a_course_task_email_action_says_where_each_email_comes_from():
+    runner = _runner([])
+    action = Action(name="D424 tasks", is_email=True, use_task_emails=True, template_id=None)
+
+    assert "course's task email" in runner.preview_for(action, _student())
 
 
 def test_direct_saves_are_on_until_turned_off_and_survive_reloading(tmp_path):

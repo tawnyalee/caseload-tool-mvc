@@ -51,6 +51,17 @@ def _fresh_login_window():
 
 
 @pytest.fixture(autouse=True)
+def _no_course_groups():
+    """Course resources and {{current_task}} read the app's groups through
+    one module-level source (course_resources.set_group_source); each test
+    starts with none, so a controller from another test never leaks in."""
+    from src.services import course_resources
+    course_resources.set_group_source(lambda: [])
+    yield
+    course_resources.set_group_source(lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _isolated_data_folder(tmp_path, monkeypatch):
     """Every test gets its own empty data folder, so nothing a test saves
     (groups, actions, templates, logs...) ever lands in the real

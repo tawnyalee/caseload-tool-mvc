@@ -219,7 +219,7 @@ def test_a_recipient_mongoose_cant_find_is_skipped_and_the_rest_still_get_it(fak
     students = [_student(), _student(texting_contact_id="003BBB")]
     outcomes = _NoBrowser(mts.AUTOMATIC).send_group(students, "Hi", "Name")
     assert [o.outcome for o in outcomes] == ["success", "skipped"]
-    assert "Not found" in outcomes[1].detail
+    assert "didn't find them" in outcomes[1].detail
 
 
 def test_different_courses_are_different_messages(fake_compose):

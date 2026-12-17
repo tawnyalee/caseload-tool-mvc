@@ -20,6 +20,7 @@ class Group:
         task_emails: Optional[Dict[str, dict]] = None,
         sequential_tasks: bool = True,
         oa_email_template_id: str = "",
+        resources: Optional[List[dict]] = None,
     ):
         # If a group_id is passed (e.g., loaded from database/file), use it.
         # Otherwise, generate a brand new unique ID.
@@ -56,6 +57,10 @@ class Group:
         # The template Send OA Emails uses for a student who passed this
         # course's OA (developer, 2026-11-04; oa_emails.py). By ID, never name.
         self.oa_email_template_id = oa_email_template_id or ""
+        # Links the professor drops into emails from Insert Field (developer,
+        # 2026-12-17): [{"id", "title", "url"}], in the order shown in
+        # Settings. Emails find them by id - see course_resources.py.
+        self.resources: List[dict] = [dict(r) for r in (resources or [])]
 
     def task_email_rows(self) -> List[int]:
         """The task numbers with an email row. In order: each task passed,

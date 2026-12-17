@@ -209,13 +209,18 @@ class ActionRunner:
         ]
 
     def preview_for(self, action: Action, student: Student) -> str:
-        """What this action sends `student`, as text for a review window."""
+        """What this action sends `student`, as text for a review window. It
+        starts with the saved email's name, so a wrong one (a D413 email on
+        a D502 Action) shows before anything goes out (developer, 2026-12-17)."""
         parts = []
-        if action.is_email:
+        if action.is_email and getattr(action, "use_task_emails", False):
+            parts.append("Email: each student gets their course's task email from ⚙ Settings")
+        elif action.is_email:
             template = self.template_repo.get_by_id(action.template_id) if action.template_id else None
             subject = render_merge_fields(action.email_subject, student)
             body = html_to_plain_text(render_merge_fields(template.body, student)) if template else "(no email template)"
-            parts.append(f"Subject: {subject}\n\n{body}")
+            name = template.name if template else "(none)"
+            parts.append(f"Email: {name}\nSubject: {subject}\n\n{body}")
         if action.is_text:
             parts.append(f"Text: {render_merge_fields(action.text_body, student)}")
         return "\n\n".join(parts)
@@ -805,7 +810,7 @@ class ActionRunner:
     def _send_email(self, student: Student, subject: str, body: str, signature: str) -> StepResult:
         try:
             rendered_subject = render_merge_fields(subject, student)
-            rendered_body = render_merge_fields(body, student)
+            rendered_body = render_merge_fields(body, student, as_html=True)  # resources become links
             self.email_sender.send(
                 to_email=student.email, subject=rendered_subject, body=rendered_body, signature=signature
             )

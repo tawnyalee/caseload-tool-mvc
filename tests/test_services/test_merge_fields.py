@@ -9,15 +9,17 @@ def _student(**kwargs) -> Student:
     return Student(**defaults)
 
 
-def test_registry_has_exactly_the_five_supported_fields():
+def test_registry_has_exactly_the_six_supported_fields():
     assert set(MERGE_FIELDS.keys()) == {
         "student_name", "course_code", "last_submitted_task", "last_passed_task", "next_task",
+        "current_task",  # developer, 2026-12-17
     }
     assert MERGE_FIELDS["student_name"].label == "Student First Name"
     assert MERGE_FIELDS["course_code"].label == "Course Code"
     assert MERGE_FIELDS["last_submitted_task"].label == "Last Submitted Task"
     assert MERGE_FIELDS["last_passed_task"].label == "Last Passed Task"
     assert MERGE_FIELDS["next_task"].label == "Next Task"
+    assert MERGE_FIELDS["current_task"].label == "Current Task"
 
 
 def test_render_replaces_student_name():

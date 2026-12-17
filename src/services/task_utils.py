@@ -74,6 +74,14 @@ def passed_task_number(student: Student) -> Optional[int]:
     falls back to latest_task_number."""
     if not is_latest_task_passed(student):
         return None
+    return task_the_latest_status_is_about(student)
+
+
+def task_the_latest_status_is_about(student: Student) -> Optional[int]:
+    """The task LatestTaskStatus describes: the one dated LatestTaskDate,
+    preferring an evaluated one if two share that date, else the highest
+    submitted task. See passed_task_number for why it isn't always the
+    highest."""
     latest_date = parse_task_date(student.latest_task_date)
     dated = {n: getattr(student, f"task_{n}", "") for n in range(1, MAX_TASK_NUMBER + 1)}
     matches = [n for n, value in dated.items() if latest_date and parse_task_date(value) == latest_date]
@@ -81,6 +89,31 @@ def passed_task_number(student: Student) -> Optional[int]:
     if matches:
         return (evaluated or matches)[-1]
     return student.latest_task_number
+
+
+def current_task_number(
+    student: Student, sequential: bool = True, task_count: int = 0,
+) -> Optional[int]:
+    """The first task the student hasn't passed (developer, 2026-12-17: a
+    task sent back for revisions, or submitted and not graded yet, still
+    counts - the email may remind them to use a resource and resubmit).
+    In order: Task 1 with nothing submitted, the next task after a pass,
+    otherwise the task their latest status is about. In any order: the task
+    sent back for revisions, otherwise the lowest task not submitted.
+    None once past the course's last task (`task_count`, or Task 15 when
+    the course's count isn't set)."""
+    last = task_count if task_count > 0 else MAX_TASK_NUMBER
+    if student.latest_task_number is None:
+        number = 1
+    elif not sequential:
+        if is_latest_task_failed(student):
+            number = task_the_latest_status_is_about(student)
+        else:
+            number = next((n for n in range(1, last + 1) if not has_submitted_task(student, n)), None)
+    else:
+        passed = passed_task_number(student)
+        number = passed + 1 if passed is not None else task_the_latest_status_is_about(student)
+    return number if number is not None and 1 <= number <= last else None
 
 
 def has_submitted_task(student: Student, task_number: int) -> bool:

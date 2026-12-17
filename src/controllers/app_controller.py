@@ -32,6 +32,7 @@ from src.services.note_writer import PlaywrightNoteWriter
 from src.services.essential_actions import PlaywrightEssentialActions, TestModeEssentialActions
 from src.services.essential_action_form import fill_essential_action_form
 from src.services import oa_emails
+from src.services import course_resources
 from src.services.merge_fields import render_merge_fields
 from src.services import salesforce_browser_session
 from src.services.browser_launch import login_window, playwright_session
@@ -76,6 +77,7 @@ FIRST_STEPS_TEXT = (  # the developer's wording
 
 
 ROSTER_MAX_AGE_SECONDS = 5 * 60
+MESSAGE_CHANGED_TEXT = "Message successfully changed."  # the developer's wording
 
 
 def _with_fresh_roster(handler):
@@ -346,6 +348,9 @@ class AppController:
     def _load_data(self) -> None:
         """Loads groups and actions from JSON repositories."""
         self.groups = self.group_repo.load_groups()
+        # Course resources and {{current_task}} read the live groups, even
+        # after self.groups is replaced (course_resources.py).
+        course_resources.set_group_source(lambda: self.groups)
 
         # Guarantee a real, persisted "General" group always exists
         if not any(g.name == "General" for g in self.groups):
@@ -976,9 +981,11 @@ class AppController:
         makers = []  # per batch step: selections -> what run_batch runs
         for i, (step, group_name) in enumerate(items):
             if not is_built_in(step):
+                students = self.action_runner.get_matching_students(step)
                 review_items.append(MultiReviewItem(
-                    key=str(i), label=f"{group_name} — {step.name}",
-                    students=self.action_runner.get_matching_students(step),
+                    key=str(i), label=f"{group_name} — {step.name}", students=students,
+                    # The same read-only preview Welcome Emails shows (developer, 2026-12-17).
+                    preview=self.action_runner.preview_for(step, students[0]) if students else "",
                 ))
                 makers.append(lambda selections, item=(step, group_name): item)
                 continue
@@ -1106,6 +1113,7 @@ class AppController:
             group.task_emails = settings.get("task_emails", group.task_emails)
             group.sequential_tasks = settings.get("sequential_tasks", group.sequential_tasks)
             group.oa_email_template_id = settings.get("oa_email_template_id", group.oa_email_template_id)
+            group.resources = settings.get("resources", group.resources)
         self.group_repo.save_groups(self.groups)
         if problems:
             self.activity_logger.log(f"Course settings saved, except: {' '.join(problems)}")
@@ -1566,9 +1574,10 @@ class AppController:
 
     def save_template(self, template_id: Optional[str], name: str, body: str) -> str:
         """
-        Saves a template. If template_id is provided and the content changed from
-        what's stored, asks the user whether to update it in place or save as a
-        new template. Returns the id of the template that was actually saved.
+        Saves a template. Editing an existing one always updates it in place
+        and says "Message successfully changed." (developer, 2026-12-17: the
+        old "Update or Save as New?" question was never wanted, and its "save
+        as new" made same-named copies). Returns the saved template's id.
         """
         existing = self.template_repo.get_by_id(template_id) if template_id else None
 
@@ -1577,21 +1586,11 @@ class AppController:
             return existing.id
 
         if existing:
-            update_in_place = messagebox.askyesno(
-                "Update or Save as New?",
-                f"You've modified '{existing.name}'.\n\n"
-                f"Click Yes to update this template for everyone using it, "
-                f"or No to save your changes as a brand new template instead."
-            )
-            if update_in_place:
-                existing.name = name
-                existing.body = body
-                self.template_repo.save(existing)
-                return existing.id
-            else:
-                new_template = EmailTemplate(name=name, body=body)
-                self.template_repo.save(new_template)
-                return new_template.id
+            existing.name = name
+            existing.body = body
+            self.template_repo.save(existing)
+            messagebox.showinfo("Saved", MESSAGE_CHANGED_TEXT)
+            return existing.id
 
         # No existing template — straightforward create
         new_template = EmailTemplate(name=name, body=body)

@@ -191,7 +191,7 @@ class DashboardView(ctk.CTkFrame):
         rt.configure_base_tags(self.adhoc_body_text)
 
         # Inserts a mail-merge token (e.g. {{student_name}}) at the cursor.
-        self.adhoc_body_merge_field_menu = create_merge_field_menu(toolbar, self.adhoc_body_text)
+        self.adhoc_body_merge_field_menu = create_merge_field_menu(toolbar, self.adhoc_body_text, include_resources=True)
         self.adhoc_body_merge_field_menu.pack(side="left", padx=(10, 2))
 
         # Note section - identical fields to a regular Action's note step

@@ -468,6 +468,10 @@ def test_handle_run_batch_builds_review_items_with_each_actions_matches(mock_mod
     assert review_items[0].students == ["s1", "s2"]
     assert review_items[1].label == "C769 — Task 2"
     assert review_items[1].students == ["s3"]
+    # Each Action shows what its first student gets, like Welcome Emails does.
+    controller.action_runner.preview_for.assert_any_call(action_a, "s1")
+    controller.action_runner.preview_for.assert_any_call(action_b, "s3")
+    assert review_items[0].preview == controller.action_runner.preview_for.return_value
 
 
 @patch("src.controllers.app_controller.messagebox.showinfo")
@@ -1483,3 +1487,38 @@ def test_every_background_run_keeps_the_laptop_awake_until_it_ends(_modal):
         )
 
     assert events == ["awake", "work", "released", "finished done"]
+
+
+def test_editing_an_email_updates_it_in_place_and_says_message_successfully_changed(tmp_path):
+    """No more "Update or Save as New?" (developer, 2026-12-17): its "save as
+    new" made same-named copies, and they never wanted one."""
+    from services.template_repository import TemplateRepository
+    from models.email_template import EmailTemplate
+
+    controller = MagicMock()
+    controller.template_repo = TemplateRepository(file_path=str(tmp_path / "templates.json"))
+    original = EmailTemplate(name="D502 Welcome", body="Old")
+    controller.template_repo.save(original)
+
+    with patch("controllers.app_controller.messagebox") as box:
+        saved_id = AppController.save_template.__get__(controller)(original.id, "D502 Welcome", "New")
+
+    assert saved_id == original.id
+    assert [t.body for t in controller.template_repo.load_all()] == ["New"]
+    box.showinfo.assert_called_once_with("Saved", "Message successfully changed.")
+    box.askyesno.assert_not_called()
+
+
+@patch("controllers.app_controller.messagebox")
+def test_saving_settings_keeps_each_courses_resources(_box):
+    controller = MagicMock()
+    group = Group(name="D424", group_id="G1", is_course=True, course_code="D424")
+    controller.groups = [group]
+    resources = [{"id": "a1b2c3d4e5", "title": "Guide", "url": "https://example.test"}]
+    settings = {"is_course": True, "course_code": "D424", "has_tasks": False, "task_count": 0,
+                "has_objective_assessment": False, "resources": resources}
+
+    AppController.handle_save_course_settings.__get__(controller)({"G1": settings})
+
+    assert group.resources == resources
+    controller.group_repo.save_groups.assert_called_once_with([group])

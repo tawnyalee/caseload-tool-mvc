@@ -115,29 +115,45 @@ def open_new_scheduled_message(page) -> None:
     click(page.get_by_role("button", name="Create", exact=True), page)
 
 
-def add_recipient(page, contact_id: str, timeout_ms: int = 10_000) -> None:
+# How long one recipient search may take, and how many times it's typed.
+# Was 10 s with no retry: more than half of a live run's students came back
+# "not found" although a spot check found them in Mongoose (developer,
+# 2026-12-17), so Mongoose's search was slower than the wait.
+RECIPIENT_SEARCH_TIMEOUT_MS = 30_000
+RECIPIENT_SEARCH_TRIES = 2
+NOT_FOUND_TEXT = (
+    f"Mongoose didn't find them after {RECIPIENT_SEARCH_TIMEOUT_MS // 1000} seconds, "
+    f"searched {RECIPIENT_SEARCH_TRIES} times (they may have opted out of texts)"
+)
+
+
+def add_recipient(page, contact_id: str, timeout_ms: int = RECIPIENT_SEARCH_TIMEOUT_MS,
+                  tries: int = RECIPIENT_SEARCH_TRIES) -> None:
     """Searches by Contact Id and picks the match. Typing the last character
-    for real matters: Mongoose's search only runs on a keystroke."""
+    for real matters: Mongoose's search only runs on a keystroke. If nothing
+    shows, the ID is typed again once, since a search can fail to start while
+    the box is still busy with the previous student."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
     box = page.get_by_role("combobox", name=RECIPIENT_SEARCH_LABEL).filter(visible=True).first
-    click(box, page)
-    box.fill(contact_id[:-1])
-    box.press_sequentially(contact_id[-1], delay=15)
     options = page.locator(
         '.v-overlay-container .v-list-item[role="option"], .v-autocomplete__content .v-list-item'
     ).filter(visible=True)
-    try:
-        options.first.wait_for(state="visible", timeout=timeout_ms)
-    except PlaywrightTimeoutError:
-        page.keyboard.press("Escape")
+    for attempt in range(1, tries + 1):
+        click(box, page)
+        box.fill(contact_id[:-1])
+        box.press_sequentially(contact_id[-1], delay=15)
         try:
-            box.fill("")  # so the next recipient's search starts empty
-        except Exception:
-            pass
-        raise NoMongooseMatch(
-            "Not found in this Mongoose department (they may have opted out of texts)"
-        ) from None
+            options.first.wait_for(state="visible", timeout=timeout_ms)
+            break
+        except PlaywrightTimeoutError:
+            page.keyboard.press("Escape")
+            try:
+                box.fill("")  # so the next search starts empty
+            except Exception:
+                pass
+            if attempt == tries:
+                raise NoMongooseMatch(NOT_FOUND_TEXT) from None
     exact = options.filter(has_text=contact_id)
     candidates = exact if exact.count() else options
     assigned = candidates.filter(has_text="Assigned to")
@@ -197,7 +213,7 @@ def add_recipients(page, contact_ids: List[str], say: Callable[[str], None] = _n
         except NoMongooseMatch:
             missing.append(contact_id)
     if len(missing) == len(contact_ids):
-        raise NoMongooseMatch("Not found in this Mongoose department (they may have opted out of texts)")
+        raise NoMongooseMatch(NOT_FOUND_TEXT)
     return missing
 
 

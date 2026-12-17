@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from typing import Callable, Dict
 
 from src.models.student import Student
-from src.services.task_utils import MAX_TASK_NUMBER, passed_task_number
+from src.services import course_resources
+from src.services.task_utils import MAX_TASK_NUMBER, current_task_number, passed_task_number
 
 
 @dataclass
@@ -47,6 +48,19 @@ def _next_task(student: Student) -> str:
     return f"Task {next_number}"
 
 
+def _current_task(student: Student) -> str:
+    """The first task not yet passed (task_utils.current_task_number), using
+    the student's course settings: whether tasks go in order, and how many."""
+    group = course_resources.group_for_course(student.course_code)
+    if group is not None:
+        number = current_task_number(
+            student, sequential=group.sequential_tasks, task_count=group.task_count if group.has_tasks else 0,
+        )
+    else:
+        number = current_task_number(student)
+    return f"Task {number}" if number is not None else ""
+
+
 MERGE_FIELDS: Dict[str, MergeField] = {
     # The name to greet them by: first_name is the preferred name when there
     # is one (name_utils). Never the full name (developer, 2026-10-31).
@@ -55,13 +69,18 @@ MERGE_FIELDS: Dict[str, MergeField] = {
     "last_submitted_task": MergeField("{{last_submitted_task}}", "Last Submitted Task", _last_submitted_task),
     "last_passed_task": MergeField("{{last_passed_task}}", "Last Passed Task", _last_passed_task),
     "next_task": MergeField("{{next_task}}", "Next Task", _next_task),
+    "current_task": MergeField("{{current_task}}", "Current Task", _current_task),
 }
 
 
-def render_merge_fields(text: str, student: Student) -> str:
+def render_merge_fields(text: str, student: Student, as_html: bool = False) -> str:
     """Replaces every supported {{token}} occurrence in `text` with
     `student`'s value. A token that isn't recognized is left as-is - it
-    might be literal text the sender typed on purpose, not a typo'd field."""
+    might be literal text the sender typed on purpose, not a typo'd field.
+    Course resource tokens become links when `as_html` (an email being
+    sent; a deleted resource raises MissingResource), otherwise
+    "Title (URL)" - see course_resources.render_resources."""
     for field in MERGE_FIELDS.values():
-        text = text.replace(field.token, field.resolve(student))
-    return text
+        if field.token in text:
+            text = text.replace(field.token, field.resolve(student))
+    return course_resources.render_resources(text, as_html=as_html)

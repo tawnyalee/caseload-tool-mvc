@@ -123,7 +123,7 @@ class TemplateEditorModal(ctk.CTkToplevel):
 
         # Inserts a mail-merge token (e.g. {{student_name}}) at the cursor -
         # placed in the toolbar so it's available wherever the body is edited.
-        self.merge_field_menu = create_merge_field_menu(toolbar, self.body_text)
+        self.merge_field_menu = create_merge_field_menu(toolbar, self.body_text, include_resources=True)
         self.merge_field_menu.pack(side="left", padx=(10, 2))
 
         # Save / Cancel
