@@ -26,6 +26,8 @@ class Group:
         # Otherwise, generate a brand new unique ID.
         self.id = group_id if group_id is not None else str(uuid.uuid4())
         self.name = name
+        # The IDs of this group's Actions, in display order (never names:
+        # AppController converts lists saved by name once, on load).
         self.scenarios = scenarios if scenarios is not None else []
         self.welcome_action_id = welcome_action_id
         # A course can use tasks, an objective assessment (exam), both, or
@@ -99,12 +101,12 @@ class Group:
         """The course this group's actions are limited to, or "" for none."""
         return self.course_code.strip() if self.is_course else ""
 
-    def add_scenario(self, scenario_name: str):
-        """Adds a scenario name to this group if it isn't already there."""
-        if scenario_name not in self.scenarios:
-            self.scenarios.append(scenario_name)
+    def add_scenario(self, action_id: str):
+        """Adds an Action's ID to this group if it isn't already there."""
+        if action_id not in self.scenarios:
+            self.scenarios.append(action_id)
 
-    def remove_scenario(self, scenario_name: str):
-        """Removes a scenario name from this group."""
-        if scenario_name in self.scenarios:
-            self.scenarios.remove(scenario_name)
+    def remove_scenario(self, action_id: str):
+        """Removes an Action's ID from this group."""
+        if action_id in self.scenarios:
+            self.scenarios.remove(action_id)

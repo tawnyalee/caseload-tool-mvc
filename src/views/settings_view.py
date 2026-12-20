@@ -20,8 +20,9 @@ import customtkinter as ctk
 
 from src.models.group import DEFAULT_TASK_EMAIL_SUBJECT, Group
 from src.services.course_resources import clean_resources, new_resource_id, resource_problems
+from src.services.id_labels import unique_labels
 from src.services.task_emails import support_label
-from src.views.email_change_confirm import confirm_email_change
+from src.views.email_change_confirm import confirm_email_change, confirm_email_delete
 from src.views.template_editor_modal import TemplateEditorModal
 
 NO_EMAIL = "(no email)"
@@ -40,12 +41,15 @@ class _GroupCard(ctk.CTkFrame):
     def __init__(
         self, master, group: Group, templates: List[Tuple[str, str]],
         open_template_editor: Optional[Callable] = None,
+        delete_template: Optional[Callable] = None,
     ):
         """`templates` is [(template_id, name)] for the task-email dropdowns.
-        `open_template_editor(card, task_number, template_id)` is New/Edit."""
+        `open_template_editor(card, task_number, template_id)` is New/Edit;
+        `delete_template(template_id)` is Delete, which asks first."""
         super().__init__(master, border_width=1, border_color=("gray75", "gray30"))
         self.group = group
         self.open_template_editor = open_template_editor
+        self.delete_template = delete_template
         self._set_choices(templates)
         # What each task row holds, kept across rebuilds (count/OA changes).
         self._email_values: Dict[str, dict] = {k: dict(v) for k, v in group.task_emails.items()}
@@ -134,7 +138,7 @@ class _GroupCard(ctk.CTkFrame):
         title_entry = ctk.CTkEntry(frame, width=200, placeholder_text="Title, e.g. Task 3 Guide")
         title_entry.insert(0, resource.get("title", ""))
         title_entry.pack(side="left", padx=(10, 4))
-        url_entry = ctk.CTkEntry(frame, width=300, placeholder_text="https://...")
+        url_entry = ctk.CTkEntry(frame, width=300, placeholder_text="http:// or https://...")
         url_entry.insert(0, resource.get("url", ""))
         url_entry.pack(side="left", padx=4)
         row = {"id": resource.get("id") or new_resource_id(), "title": title_entry, "url": url_entry, "frame": frame}
@@ -158,12 +162,10 @@ class _GroupCard(ctk.CTkFrame):
         ])
 
     def _set_choices(self, templates: List[Tuple[str, str]]) -> None:
-        # Dropdowns show names but store IDs (never look templates up by name).
-        self._choice_to_id: Dict[str, str] = {}
-        for template_id, name in templates:
-            label = name if name not in self._choice_to_id else f"{name} ({template_id[:4]})"
-            self._choice_to_id[label] = template_id
-        self._id_to_choice = {tid: label for label, tid in self._choice_to_id.items()}
+        # Dropdowns show labels but store IDs (never look templates up by
+        # name); same-named emails get different labels (id_labels.py).
+        self._id_to_choice: Dict[str, str] = unique_labels(templates)
+        self._choice_to_id: Dict[str, str] = {label: tid for tid, label in self._id_to_choice.items()}
 
     def set_templates(self, templates: List[Tuple[str, str]]) -> None:
         """After a template is added or renamed, keeping what's chosen."""
@@ -206,6 +208,13 @@ class _GroupCard(ctk.CTkFrame):
         template_id = None if is_new else self._choice_to_id.get(widget.get())
         if self.open_template_editor:
             self.open_template_editor(self, task_number, template_id)
+
+    def _delete_chosen(self, task_number: int) -> None:
+        """Delete: the email showing in this row, by its ID."""
+        widget = self._oa_widget if task_number == OA_ROW else self._email_widgets[task_number]
+        template_id = self._choice_to_id.get(widget.get())
+        if template_id and self.delete_template:
+            self.delete_template(template_id)
 
     def _refresh_enabled(self) -> None:
         is_course = self.is_course_var.get() == "on"
@@ -266,7 +275,7 @@ class _GroupCard(ctk.CTkFrame):
         )
         ctk.CTkLabel(
             self.emails_frame, text=heading, font=ctk.CTkFont(weight="bold"), wraplength=520, justify="left",
-        ).grid(row=0, column=0, columnspan=5, sticky="w", pady=(4, 2))
+        ).grid(row=0, column=0, columnspan=6, sticky="w", pady=(4, 2))
         choices = [NO_EMAIL] + list(self._choice_to_id)
         for i, number in enumerate(rows, start=1):
             label = f"Passed Task {number}" if sequential else support_label(number)
@@ -284,17 +293,20 @@ class _GroupCard(ctk.CTkFrame):
             ctk.CTkButton(
                 self.emails_frame, text="✏️ Edit", width=60, command=lambda n=number: self._open_editor(n, False),
             ).grid(row=i, column=3, padx=2, pady=2)
+            ctk.CTkButton(
+                self.emails_frame, text="❌ Delete", width=70, command=lambda n=number: self._delete_chosen(n),
+            ).grid(row=i, column=4, padx=2, pady=2)
             ctk.CTkLabel(
                 self.emails_frame, text=f"Subject: {support_label(number + 1 if sequential else number)}",
                 text_color=("gray40", "gray60"),
-            ).grid(row=i, column=4, sticky="w", padx=(6, 0), pady=2)
+            ).grid(row=i, column=5, sticky="w", padx=(6, 0), pady=2)
             self._email_widgets[number] = dropdown
 
     def _build_oa_row(self) -> None:
         """Below the task rows: the email Send OA Emails sends a student who
         passed this course's OA."""
         frame = ctk.CTkFrame(self.emails_frame, fg_color="transparent")
-        frame.grid(row=100, column=0, columnspan=5, sticky="w", pady=(8, 0))
+        frame.grid(row=100, column=0, columnspan=6, sticky="w", pady=(8, 0))
         ctk.CTkLabel(frame, text="OA passed email:", font=ctk.CTkFont(weight="bold")).grid(
             row=0, column=0, sticky="w", padx=(0, 6), pady=2
         )
@@ -308,8 +320,11 @@ class _GroupCard(ctk.CTkFrame):
         ctk.CTkButton(frame, text="✏️ Edit", width=60, command=lambda: self._open_editor(OA_ROW, False)).grid(
             row=0, column=3, padx=2, pady=2
         )
+        ctk.CTkButton(frame, text="❌ Delete", width=70, command=lambda: self._delete_chosen(OA_ROW)).grid(
+            row=0, column=4, padx=2, pady=2
+        )
         ctk.CTkLabel(frame, text="Subject: Congrats!", text_color=("gray40", "gray60")).grid(
-            row=0, column=4, sticky="w", padx=(6, 0), pady=2
+            row=0, column=5, sticky="w", padx=(6, 0), pady=2
         )
         self._oa_widget = dropdown
 
@@ -357,6 +372,8 @@ class SettingsView(ctk.CTkFrame):
         on_save_direct_saves: Optional[Callable[[bool], None]] = None,
         save_template: Optional[Callable[[Optional[str], str, str], str]] = None,
         get_template: Optional[Callable] = None,
+        delete_template: Optional[Callable[[str], bool]] = None,
+        find_template_uses: Optional[Callable[[str], List[str]]] = None,
         **kwargs,
     ):
         """`on_save({group_id: settings}, problems)` gets the valid cards plus
@@ -364,7 +381,9 @@ class SettingsView(ctk.CTkFrame):
         `templates` = [(template_id, name)] for the task emails, or
         `load_templates` to read them (and reread after New/Edit).
         `save_template`/`get_template` back the New/Edit buttons, the same
-        calls the Action editor's buttons use."""
+        calls the Action editor's buttons use. `delete_template(id)` and
+        `find_template_uses(id)` back Delete, which asks "Are you sure?" and
+        names other Actions or Dashboard sends using the email."""
         super().__init__(master, fg_color="transparent", **kwargs)
         self.on_save = on_save
         self.load_templates = load_templates
@@ -372,6 +391,8 @@ class SettingsView(ctk.CTkFrame):
         self.on_save_direct_saves = on_save_direct_saves
         self.save_template = save_template
         self.get_template = get_template
+        self.delete_template = delete_template
+        self.find_template_uses = find_template_uses
         templates = load_templates() if load_templates else (templates or [])
 
         ctk.CTkLabel(self, text="⚙ Settings", font=ctk.CTkFont(size=18, weight="bold")).pack(
@@ -427,7 +448,10 @@ class SettingsView(ctk.CTkFrame):
         scroller.pack(fill="both", expand=True, padx=10)
         self.cards: List[_GroupCard] = []
         for group in groups:
-            card = _GroupCard(scroller, group, templates, open_template_editor=self._open_template_editor)
+            card = _GroupCard(
+                scroller, group, templates, open_template_editor=self._open_template_editor,
+                delete_template=self._delete_template if delete_template else None,
+            )
             card.pack(fill="x", pady=5, padx=2)
             self.cards.append(card)
         if not groups:
@@ -454,6 +478,22 @@ class SettingsView(ctk.CTkFrame):
                 each.set_templates(templates)
         if saved_id:
             card.choose_template(task_number, saved_id)
+
+    def _delete_template(self, template_id: str) -> None:
+        """Delete in any row: "Are you sure?", naming the other Actions and
+        Dashboard sends that use the email, if any. Afterwards every row
+        that showed it shows "(none)" until another is picked and saved."""
+        template = self.get_template(template_id) if self.get_template else None
+        name = template.name if template else "this email"
+        uses = list(self.find_template_uses(template_id) or []) if self.find_template_uses else []
+        if not confirm_email_delete(name, uses):
+            return
+        if self.delete_template:
+            self.delete_template(template_id)
+        if self.load_templates:
+            templates = self.load_templates()
+            for card in self.cards:
+                card.set_templates(templates)
 
     def save(self) -> bool:
         if self.on_save_signature:

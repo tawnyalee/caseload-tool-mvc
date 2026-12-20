@@ -5,21 +5,22 @@ from src.views.template_editor_modal import TemplateEditorModal
 from src.views.filter_row import FilterRow, live_field_values
 from src.views.date_picker import DatePickerEntry
 from src.views.merge_field_picker import create_merge_field_menu
-from src.views.email_change_confirm import confirm_email_change
+from src.views.email_change_confirm import confirm_email_change, confirm_email_delete
+from src.services.id_labels import unique_labels
 from src.services.filterable_fields import FILTERABLE_FIELDS, Operator
 from src.services.outlook_signature_provider import get_signature_names_or_fallback
 from src.services.text_sender import MAX_TEXT_LENGTH
 import tkinter.messagebox as messagebox
 
 class AddActionView(ctk.CTkFrame):
-    def __init__(self, master=None, parent=None, controller=None, groups=None, initial_group_name="", action_data=None, **kwargs):
+    def __init__(self, master=None, parent=None, controller=None, groups=None, initial_group_id="", action_data=None, **kwargs):
         # Prefer master, fallback to parent if passed
         container = master if master is not None else parent
         super().__init__(container, **kwargs)
 
         self.controller = controller
         self.groups = groups if groups is not None else []
-        self.initial_group_name = initial_group_name
+        self.initial_group_id = initial_group_id
         self.action_data = action_data
         # This action's real, stable ID — generated now (not deferred to Save) so the
         # welcome-email conflict check can use a real ID even on a brand-new action.
@@ -28,12 +29,15 @@ class AddActionView(ctk.CTkFrame):
         # dropdown changes so a delete of some OTHER template can restore this one.
         self.action_template_id = (action_data or {}).get("template_id")
 
-        # Extract group names for dropdown values
-        self.group_names = [g.name if hasattr(g, 'name') else str(g) for g in self.groups]
-        
+        # The group dropdown shows labels; each maps to one group's ID
+        # (id_labels.py). Groups are never looked up by name.
+        self._group_label_by_id = unique_labels((g.id, g.name) for g in self.groups if hasattr(g, "id"))
+        self._group_id_by_label = {label: gid for gid, label in self._group_label_by_id.items()}
+        self.group_names = list(self._group_id_by_label)
+
         # Load existing templates map from controller if available
         self.template_repo = getattr(controller, "template_repo", None)
-        self.template_map = {}  # display name -> template id, rebuilt whenever the list changes
+        self.template_map = {}  # dropdown label -> template id, rebuilt whenever the list changes
 
         # Real Outlook signature names from the controller, if available
         self.signature_provider = getattr(controller, "signature_provider", None)
@@ -98,19 +102,17 @@ class AddActionView(ctk.CTkFrame):
 
         # --- Group Dropdown Setup ---
         
-        self.group_dropdown = ctk.CTkComboBox(meta_frame, values=self.group_names, width=220)
+        # Read-only: a typed name would match no group.
+        self.group_dropdown = ctk.CTkComboBox(meta_frame, values=self.group_names, width=220, state="readonly")
         self.group_dropdown.grid(row=1, column=1, padx=10, pady=(0, 10), sticky="w")
 
-        # Set dropdown value from action_data or initial_group_name
-        selected_group = ""
-        if self.action_data and isinstance(self.action_data, dict):
-            selected_group = self.action_data.get("group_name", "")
-
-        if not selected_group and self.initial_group_name:
-            selected_group = self.initial_group_name
-
-        if selected_group:
-            self.group_dropdown.set(selected_group)
+        # The action's own group, by ID; otherwise the group picked in the
+        # nav panel (also where an action whose group was deleted shows).
+        selected_id = (self.action_data or {}).get("group_id", "")
+        if selected_id not in self._group_label_by_id:
+            selected_id = self.initial_group_id
+        if selected_id in self._group_label_by_id:
+            self.group_dropdown.set(self._group_label_by_id[selected_id])
 
         # Action ID
         id_lbl = ctk.CTkLabel(meta_frame, text="Action ID (Auto)", font=ctk.CTkFont(weight="bold"))
@@ -218,23 +220,43 @@ class AddActionView(ctk.CTkFrame):
         # a saved action's value passes through unchanged.
         self.interaction_type_var = ctk.StringVar(value="Email")
 
+        # Every note field has Insert Field, including course resources, so
+        # the Salesforce note can record which resources were sent
+        # (developer, 2026-12-20). A resource shows in a note as "Title (URL)".
         lbl = ctk.CTkLabel(self.note_container, text="Enter Subject Line for Note:")
         lbl.pack(anchor="w", padx=10, pady=(10, 5))
 
-        self.note_subject = ctk.CTkEntry(self.note_container, placeholder_text="Note Subject", width=320)
-        self.note_subject.pack(anchor="w", padx=10, pady=2)
+        subject_row = ctk.CTkFrame(self.note_container, fg_color="transparent")
+        subject_row.pack(anchor="w", padx=10, pady=2)
+        self.note_subject = ctk.CTkEntry(subject_row, placeholder_text="Note Subject", width=320)
+        self.note_subject.pack(side="left")
+        self.note_subject_merge_field_menu = create_merge_field_menu(
+            subject_row, self.note_subject, include_resources=True
+        )
+        self.note_subject_merge_field_menu.pack(side="left", padx=(5, 0))
 
-        lbl = ctk.CTkLabel(self.note_container, text="Enter Body of Note:")
-        lbl.pack(anchor="w", padx=10, pady=(10, 5))
+        body_label_row = ctk.CTkFrame(self.note_container, fg_color="transparent")
+        body_label_row.pack(fill="x", padx=10, pady=(10, 5))
+        ctk.CTkLabel(body_label_row, text="Enter Body of Note:").pack(side="left")
 
         self.note_body = ctk.CTkTextbox(self.note_container, height=60)
         self.note_body.pack(fill="x", padx=10, pady=(2, 5))
+        self.note_body_merge_field_menu = create_merge_field_menu(
+            body_label_row, self.note_body, include_resources=True
+        )
+        self.note_body_merge_field_menu.pack(side="left", padx=(10, 0))
 
         lbl = ctk.CTkLabel(self.note_container, text="Enter Follow-up Note for Main Roster View:")
         lbl.pack(anchor="w", padx=10, pady=(10, 5))
 
-        self.followup_note = ctk.CTkEntry(self.note_container, placeholder_text="Follow-up Note", width=320)
-        self.followup_note.pack(anchor="w", padx=10, pady=(2, 10))
+        followup_row = ctk.CTkFrame(self.note_container, fg_color="transparent")
+        followup_row.pack(anchor="w", padx=10, pady=(2, 10))
+        self.followup_note = ctk.CTkEntry(followup_row, placeholder_text="Follow-up Note", width=320)
+        self.followup_note.pack(side="left")
+        self.followup_merge_field_menu = create_merge_field_menu(
+            followup_row, self.followup_note, include_resources=True
+        )
+        self.followup_merge_field_menu.pack(side="left", padx=(5, 0))
 
         self._update_note_section_state()
 
@@ -450,7 +472,7 @@ class AddActionView(ctk.CTkFrame):
             # --- Metadata ---
             "id": self.action_id,
             "name": self.name_entry.get().strip(),
-            "group_name": self.group_dropdown.get(),
+            "group_id": self._group_id_by_label.get(self.group_dropdown.get(), ""),
             "is_welcome_email": self.is_welcome_email_var.get() == "on",
 
             # --- Channel Toggles ---
@@ -541,7 +563,10 @@ class AddActionView(ctk.CTkFrame):
 
     def _set_note_fields_enabled(self, enabled: bool):
         state = "normal" if enabled else "disabled"
-        for widget in (self.note_subject, self.note_body, self.followup_note):
+        for widget in (
+            self.note_subject, self.note_body, self.followup_note,
+            self.note_subject_merge_field_menu, self.note_body_merge_field_menu, self.followup_merge_field_menu,
+        ):
             widget.configure(state=state)
 
     def _toggle_text_section(self):
@@ -552,18 +577,16 @@ class AddActionView(ctk.CTkFrame):
             self.text_container.pack_forget()
 
     def _refresh_template_dropdown(self, select_id: str = None):
-        """Rebuilds the template dropdown values and name->id map from the repository."""
-        self.template_map = {}
-        values = ["New / Custom Template"]
-        if self.template_repo:
-            for t in self.template_repo.load_all():
-                values.append(t.name)
-                self.template_map[t.name] = t.id
-        self.email_body_dropdown.configure(values=values)
+        """Rebuilds the template dropdown values and label->id map from the
+        repository. Two emails with the same name get different labels
+        (id_labels.py), so a pick always means one email."""
+        templates = self.template_repo.load_all() if self.template_repo else []
+        labels = unique_labels((t.id, t.name) for t in templates)
+        self.template_map = {label: tid for tid, label in labels.items()}
+        self.email_body_dropdown.configure(values=["New / Custom Template"] + list(self.template_map))
 
         if select_id:
-            selected_name = next((name for name, tid in self.template_map.items() if tid == select_id), "New / Custom Template")
-            self.email_body_dropdown.set(selected_name)
+            self.email_body_dropdown.set(labels.get(select_id, "New / Custom Template"))
         else:
             self.email_body_dropdown.set("New / Custom Template")
         self._shown_template_choice = self.email_body_dropdown.get()
@@ -589,14 +612,10 @@ class AddActionView(ctk.CTkFrame):
             self.btn_delete_template.configure(state="disabled")
 
     def _get_selected_group(self):
-        """Resolves the currently selected group in the dropdown to its Group
-        object — same by-name resolution the rest of this form already uses
-        for the group dropdown (there's no ID-based selector for it). Some
-        tests pass plain strings for `groups` instead of Group objects, so
-        skip anything without the attributes we need rather than erroring."""
-        group_name = self.group_dropdown.get()
+        """The Group picked in the dropdown, found by its ID."""
+        group_id = self._group_id_by_label.get(self.group_dropdown.get())
         return next(
-            (g for g in self.groups if hasattr(g, "name") and hasattr(g, "welcome_action_id") and g.name == group_name),
+            (g for g in self.groups if getattr(g, "id", None) == group_id and hasattr(g, "welcome_action_id")),
             None
         )
 
@@ -798,16 +817,13 @@ class AddActionView(ctk.CTkFrame):
             self._on_new_template_click()
             return
 
-        body_content = ""
-        if self.template_repo:
-            template_obj = self.template_repo.get_by_id(template_id)
-            if template_obj:
-                body_content = template_obj.body
+        template_obj = self.template_repo.get_by_id(template_id) if self.template_repo else None
+        body_content = template_obj.body if template_obj else ""
 
         TemplateEditorModal(
             master=self.winfo_toplevel(),
             template_id=template_id,
-            template_name=selected_name,
+            template_name=template_obj.name if template_obj else selected_name,
             template_body=body_content,
             on_save_callback=self._handle_template_saved
         )
@@ -823,22 +839,22 @@ class AddActionView(ctk.CTkFrame):
 
         is_this_action_s_template = template_id == self.action_template_id
         warning = (
-            f"⚠️ This template is currently assigned to this action.\n\n"
-            f"Deleting it will leave this action without an email template "
+            f"⚠️ This email is currently assigned to this action.\n\n"
+            f"Deleting it will leave this action without an email "
             f"until you pick a new one.\n\n"
         ) if is_this_action_s_template else ""
 
-        confirm = messagebox.askokcancel(
-            "Delete Template",
-            f"❌ Are you sure you want to delete this template?\n\n"
-            f"{warning}"
-            f"Template: {selected_name}\n\n"
-            f"This action cannot be undone!"
-        )
-        if not confirm:
+        # Other saved Actions and Dashboard sends using it are named only
+        # when there are some (developer, 2026-12-20).
+        find_uses = getattr(self.controller, "template_uses", None)
+        other_uses = find_uses(template_id, skip_action_id=self.action_id) if callable(find_uses) else []
+        if not confirm_email_delete(selected_name, list(other_uses or []), extra=warning):
             return
 
-        if self.template_repo:
+        delete = getattr(self.controller, "delete_template", None)
+        if callable(delete):
+            delete(template_id)
+        elif self.template_repo:
             self.template_repo.delete(template_id)
 
         if is_this_action_s_template:

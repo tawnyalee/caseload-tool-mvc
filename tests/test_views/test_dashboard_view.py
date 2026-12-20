@@ -209,3 +209,17 @@ def test_with_no_filters_the_pop_up_keeps_todays_wording(mock_confirm, ctk_root)
 
     assert "This will send this email to EVERY student on the roster." in mock_confirm.call_args[0][1]
     assert view.controller.ad_hoc_calls[0]["filters"] == []
+
+
+def test_ad_hoc_note_fields_have_insert_field_with_resources(ctk_root):
+    """Notes can record which resources were sent (developer, 2026-12-20)."""
+    from src.views import merge_field_picker
+    with patch.object(merge_field_picker.course_resources, "all_resources",
+                      return_value=[{"course": "D424", "title": "Guide", "id": "abcdef12", "url": "http://x"}]):
+        view = DashboardView(master=ctk_root, controller=MockController())
+
+    for menu in (view.adhoc_note_subject_merge_field_menu, view.adhoc_note_body_merge_field_menu,
+                 view.adhoc_followup_merge_field_menu):
+        assert "D424 — Guide" in menu.cget("values")
+    view.adhoc_followup_merge_field_menu._command("D424 — Guide")
+    assert view.adhoc_followup_note.get() == "{{resource:Guide|abcdef12}}"

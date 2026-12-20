@@ -193,7 +193,7 @@ def test_save_with_nothing_selected_does_not_call_on_save_batch(ctk_root, monkey
     calls = []
     modal = BatchRunModal(
         master=ctk_root, actions=actions, groups=groups,
-        on_save_batch=lambda name, ids: calls.append((name, ids)),
+        on_save_batch=lambda name, ids, batch_id=None: calls.append((name, ids)),
     )
 
     modal._handle_save_clicked()
@@ -207,8 +207,8 @@ def test_save_prompts_for_a_name_and_calls_on_save_batch(ctk_root, monkeypatch):
     monkeypatch.setattr(BatchRunModal, "_prompt_batch_name", lambda self: "Weekly Follow-ups")
     calls = []
 
-    def fake_on_save(name, ids):
-        calls.append((name, ids))
+    def fake_on_save(name, ids, batch_id):
+        calls.append((name, ids, batch_id))
         return SavedBatch(name=name, action_ids=ids, batch_id="B1")
 
     modal = BatchRunModal(master=ctk_root, actions=actions, groups=groups, on_save_batch=fake_on_save)
@@ -216,7 +216,7 @@ def test_save_prompts_for_a_name_and_calls_on_save_batch(ctk_root, monkeypatch):
 
     modal._handle_save_clicked()
 
-    assert calls == [("Weekly Follow-ups", ["A1", "A3"])]
+    assert calls == [("Weekly Follow-ups", ["A1", "A3"], None)]  # new: no ID to overwrite
     assert modal._saved_batch_var.get() == "Weekly Follow-ups"
     assert modal._saved_batch_menu_values() == [_NO_SAVED_BATCH_SELECTED, "Weekly Follow-ups"]
     modal.destroy()
@@ -230,7 +230,7 @@ def test_save_over_an_existing_name_asks_to_confirm_and_aborts_if_declined(ctk_r
     calls = []
     modal = BatchRunModal(
         master=ctk_root, actions=actions, groups=groups, saved_batches=[existing],
-        on_save_batch=lambda name, ids: calls.append((name, ids)),
+        on_save_batch=lambda name, ids, batch_id=None: calls.append((name, ids)),
     )
     modal._selected_ids = ["A2"]
 
@@ -246,7 +246,7 @@ def test_save_cancelled_name_prompt_does_not_call_on_save_batch(ctk_root, monkey
     calls = []
     modal = BatchRunModal(
         master=ctk_root, actions=actions, groups=groups,
-        on_save_batch=lambda name, ids: calls.append((name, ids)),
+        on_save_batch=lambda name, ids, batch_id=None: calls.append((name, ids)),
     )
     modal._selected_ids = ["A1"]
 
@@ -326,4 +326,38 @@ def test_a_saved_batch_keeps_its_dashboard_steps(ctk_root):
 
     assert modal._selected_ids == [WELCOME_EMAILS, "A1", TASK_EMAILS]
     assert modal._checkbox_vars[TASK_EMAILS].get() == "on"
+    modal.destroy()
+
+
+def test_confirmed_overwrite_saves_over_that_batch_by_its_id(ctk_root, monkeypatch):
+    actions, groups = _make_actions_and_groups()
+    existing = SavedBatch(name="Weekly Follow-ups", action_ids=["A1"], batch_id="B1")
+    monkeypatch.setattr(BatchRunModal, "_prompt_batch_name", lambda self: "weekly follow-ups")
+    monkeypatch.setattr(BatchRunModal, "_confirm_overwrite", lambda self, name: True)
+    calls = []
+
+    def fake_on_save(name, ids, batch_id):
+        calls.append(batch_id)
+        return SavedBatch(name=name, action_ids=ids, batch_id=batch_id)
+
+    modal = BatchRunModal(
+        master=ctk_root, actions=actions, groups=groups, saved_batches=[existing], on_save_batch=fake_on_save,
+    )
+    modal._selected_ids = ["A3"]
+    modal._handle_save_clicked()
+
+    assert calls == ["B1"]
+    assert [b.id for b in modal._saved_batches] == ["B1"]
+    modal.destroy()
+
+
+def test_same_named_saved_batches_each_load_their_own_actions(ctk_root):
+    actions, groups = _make_actions_and_groups()
+    first = SavedBatch(name="Weekly", action_ids=["A1"], batch_id="aaaa1")
+    second = SavedBatch(name="Weekly", action_ids=["A3"], batch_id="bbbb2")
+    modal = BatchRunModal(master=ctk_root, actions=actions, groups=groups, saved_batches=[first, second])
+
+    assert modal._saved_batch_menu_values() == [_NO_SAVED_BATCH_SELECTED, "Weekly (aaaa)", "Weekly (bbbb)"]
+    modal._on_saved_batch_selected("Weekly (bbbb)")
+    assert modal._selected_ids == ["A3"]
     modal.destroy()

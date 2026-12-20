@@ -11,7 +11,7 @@ from src.views.add_action_view import AddActionView
 from src.services.app_settings_repository import AppSettingsRepository
 from src.services.group_repository import GroupRepository
 from src.services.task_emails import MAX_LOOK_BACK_DAYS, batches_for_review, parse_look_back_days
-from src.services.text_sender import MAX_TEXT_LENGTH
+from src.services.text_sender import MAX_TEXT_LENGTH, TEXT_LINK_WARNING, contains_link
 from src.services.action_repository import ActionRepository
 from src.models.enums import InteractionType
 from src.services.template_repository import TemplateRepository
@@ -33,6 +33,7 @@ from src.services.essential_actions import PlaywrightEssentialActions, TestModeE
 from src.services.essential_action_form import fill_essential_action_form
 from src.services import oa_emails
 from src.services import course_resources
+from src.services import template_usage
 from src.services.filter_engine import matches_student
 from src.services.merge_fields import render_merge_fields
 from src.services import salesforce_browser_session
@@ -331,19 +332,40 @@ class AppController:
         return not has_own_group and not self.action_repo.load_actions()
 
     def _reload_scenarios_dict(self) -> None:
-        """Helper to reload actions from repository and convert list -> dict keyed by name."""
-        if hasattr(self.action_repo, "load_actions"):
-            actions_list = self.action_repo.load_actions()
-            if isinstance(actions_list, list):
-                self.scenarios_raw = {
-                    (getattr(a, "name", None) or a.get("name")): a 
-                    for a in actions_list 
-                    if getattr(a, "name", None) or (isinstance(a, dict) and a.get("name"))
-                }
-            elif isinstance(actions_list, dict):
-                self.scenarios_raw = actions_list
-        else:
-            self.scenarios_raw = {}
+        """Reloads the actions into self.scenarios_raw, keyed by action ID
+        (never by name: two Actions may share a name; developer, 2026-12-20)."""
+        actions_list = self.action_repo.load_actions() if hasattr(self.action_repo, "load_actions") else []
+        self.scenarios_raw = {
+            a.id: a for a in (actions_list if isinstance(actions_list, list) else []) if getattr(a, "id", None)
+        }
+
+    def _convert_group_action_lists_to_ids(self) -> None:
+        """Groups used to list their Actions by name (`Group.scenarios`).
+        They now list Action IDs. On load, a saved name becomes the ID of the
+        Action it named: the one whose group is this group if there is one,
+        otherwise the first Action of that name not listed yet. A name that
+        matches no Action is dropped (it showed a row with nothing behind
+        it). Saved only if something changed."""
+        changed = False
+        for group in self.groups:
+            converted: List[str] = []
+            for entry in group.scenarios:
+                if entry in self.scenarios_raw:
+                    action_id = entry
+                else:
+                    named = [a for a in self.scenarios_raw.values() if a.name == entry and a.id not in converted]
+                    own = [a for a in named if a.group_id == group.id]
+                    match = (own or named or [None])[0]
+                    action_id = match.id if match else None
+                    changed = True
+                if action_id and action_id not in converted:
+                    converted.append(action_id)
+                elif action_id:
+                    changed = True
+            group.scenarios = converted
+        if changed:
+            self.group_repo.save_groups(self.groups)
+            self.activity_logger.log("Groups now list their Actions by ID")
 
     # region Data Loading - loading groups and actions
     def _load_data(self) -> None:
@@ -359,8 +381,9 @@ class AppController:
             if general_group:
                 self.groups.append(general_group)
 
-        # Use helper to populate self.scenarios_raw as a Dictionary
+        # Actions keyed by ID; groups' Action lists converted from names once.
         self._reload_scenarios_dict()
+        self._convert_group_action_lists_to_ids()
         self._refresh_caseload_at_startup()
     # endregion
 
@@ -585,9 +608,21 @@ class AppController:
             message="[Caseload Roster View Goes Here]"
         )
 
-    def handle_group_selected(self, group_name: str) -> None:
+    def _active_group_id(self) -> str:
+        """The ID of the group picked in the nav panel ("" without one)."""
+        if self.nav_panel and hasattr(self.nav_panel, "selected_group_id"):
+            return self.nav_panel.selected_group_id() or ""
+        return ""
+
+    def _group_name(self, group_id: str) -> str:
+        """A group's name, for messages and logs only."""
+        group = self._find_group_by_id(group_id)
+        return group.name if group else ""
+
+    def handle_group_selected(self, group_id: str) -> None:
         """Clears the right-hand workspace when the group changes, confirming first if an
         open AddActionView would lose unsaved changes."""
+        group_name = self._group_name(group_id)
         if isinstance(self.current_workspace_view, AddActionView):
             confirm = messagebox.askyesno(
                 "Switch Group?",
@@ -600,7 +635,7 @@ class AppController:
                 return
 
         if self.nav_panel:
-            self.nav_panel.confirm_group_change(group_name)
+            self.nav_panel.confirm_group_change(group_id)
 
         self.switch_workspace_view(
             PlaceholderView,
@@ -609,38 +644,27 @@ class AppController:
     # endregion
 
     # region Event Handlers
-    def handle_edit_action(self, action_name: str) -> None:
-        active_group = ""
-        if hasattr(self, "nav_panel") and hasattr(self.nav_panel, "group_dropdown"):
-            active_group = self.nav_panel.group_dropdown.get()
+    def handle_edit_action(self, action_id: str) -> None:
+        action = self.scenarios_raw.get(action_id)
+        if action is None:
+            messagebox.showerror("Error", "Could not find that action. It may have been deleted.")
+            return
 
-        # 1. Fetch real action data from scenarios_raw
-        real_action_data = self.scenarios_raw.get(action_name, {})
-
-        # 2. Convert model object to dictionary if necessary
-        if hasattr(real_action_data, "__dict__"):
-            real_action_data = real_action_data.__dict__
-
-        # 3. Load the workspace view with real action data
         self.switch_workspace_view(
             AddActionView,
             controller=self,
             groups=self.groups,
-            initial_group_name=active_group,
-            action_data=real_action_data
+            initial_group_id=self._active_group_id(),
+            action_data=dict(action.__dict__),
         )
 
     def handle_add_action_clicked(self) -> None:
         """Loads the rich form configuration panel on the right side."""
-        active_group = ""
-        if hasattr(self, "nav_panel") and hasattr(self.nav_panel, "group_dropdown"):
-            active_group = self.nav_panel.group_dropdown.get()
-
         self.switch_workspace_view(
             AddActionView,
             controller=self,
             groups=self.groups,
-            initial_group_name=active_group
+            initial_group_id=self._active_group_id(),
         )
 
     def handle_dashboard_requested(self) -> None:
@@ -927,8 +951,8 @@ class AppController:
             on_delete_batch=self._handle_delete_batch,
         )
 
-    def _handle_save_batch(self, name: str, action_ids: List[str]):
-        return self.saved_batch_repo.save_batch(name, action_ids)
+    def _handle_save_batch(self, name: str, action_ids: List[str], batch_id: Optional[str] = None):
+        return self.saved_batch_repo.save_batch(name, action_ids, batch_id)
 
     def _handle_delete_batch(self, batch_id: str) -> None:
         self.saved_batch_repo.delete_batch(batch_id)
@@ -1104,6 +1128,8 @@ class AppController:
             on_save_direct_saves=self.app_settings.save_use_direct_saves,
             save_template=self.save_template,
             get_template=self.template_repo.get_by_id,
+            delete_template=self.delete_template,
+            find_template_uses=self.template_uses,
         )
 
     def handle_save_course_settings(self, settings_by_group_id: Dict[str, dict], problems: Sequence[str] = ()) -> None:
@@ -1137,17 +1163,18 @@ class AppController:
         self.switch_workspace_view(HelpView)  # the professor guide - see help_view.py
 
     @_with_fresh_roster
-    def handle_run_action(self, action_name: str) -> None:
+    def handle_run_action(self, action_id: str) -> None:
         if self._is_busy_and_told_user() or self._caseload_missing_and_told_user():
             return
-        action = self.scenarios_raw.get(action_name)
-        if action is None or not hasattr(action, "id"):
-            messagebox.showerror("Error", f"Could not find action '{action_name}' to run.")
+        action = self.scenarios_raw.get(action_id)
+        if action is None:
+            messagebox.showerror("Error", "Could not find that action to run. It may have been deleted.")
             return
+        action_name = action.name
 
-        active_group = ""
-        if hasattr(self, "nav_panel") and hasattr(self.nav_panel, "group_dropdown"):
-            active_group = self.nav_panel.group_dropdown.get()
+        # The group name only labels the log; the run itself finds the
+        # action's group by ID (ActionRunner.course_code_for).
+        active_group = self._group_name(self._active_group_id())
 
         matches = self.action_runner.get_matching_students(action)
         # Course task emails differ per student, so there's no single
@@ -1200,34 +1227,18 @@ class AppController:
             on_confirm=_on_confirm,
         )
 
-    def handle_rename_action(self, old_name: str, new_name: str) -> None:
-        """Handles the final save logic when an action is renamed inline."""
-        if not new_name or old_name == new_name:
+    def handle_rename_action(self, action_id: str, new_name: str) -> None:
+        """Handles the final save logic when an action is renamed inline.
+        Groups list actions by ID, so only the action itself changes."""
+        new_name = (new_name or "").strip()
+        action = self.scenarios_raw.get(action_id)
+        if action is None or not new_name or action.name == new_name:
             return
 
-        # 1. Update memory state for scenarios_raw
-        action_data = None
-        if old_name in self.scenarios_raw:
-            action_data = self.scenarios_raw.pop(old_name)
-            if isinstance(action_data, dict):
-                action_data["name"] = new_name
-            elif hasattr(action_data, "name"):
-                action_data.name = new_name
-            self.scenarios_raw[new_name] = action_data
+        old_name = action.name
+        action.name = new_name
+        self.action_repo.save_action(action)
 
-        # 2. Update group scenario lists
-        for group in self.groups:
-            if hasattr(group, "scenarios") and old_name in group.scenarios:
-                idx = group.scenarios.index(old_name)
-                group.scenarios[idx] = new_name
-
-        self.group_repo.save_groups(self.groups)
-
-        # 3. Persist via ActionRepository (matches the saved record by ID)
-        if action_data is not None:
-            self.action_repo.save_action(action_data)
-
-        # 4. Refresh UI State safely
         if self.nav_panel:
             self.nav_panel.refresh_data(self.groups, self.scenarios_raw)
 
@@ -1293,15 +1304,10 @@ class AppController:
                 new_group = self.group_repo.add_group(entered_name, is_course=is_course_var.get() == "on")
                 if new_group:
                     self.groups = self.group_repo.load_groups()
-                    
-                    if self.nav_panel:
-                        self.nav_panel.groups = self.groups
-                        
-                        group_names = [g.name for g in self.groups]
-                        self.nav_panel.group_dropdown.configure(values=group_names)
-                        self.nav_panel.group_dropdown.set(new_group.name)
 
-                        self.nav_panel.refresh_active_group_display(new_group.name)
+                    if self.nav_panel:
+                        self.nav_panel.refresh_data(self.groups, self.scenarios_raw)
+                        self.nav_panel.select_group(new_group.id)
 
                     self.activity_logger.log(f"Added group '{new_group.name}'")
                     dialog.destroy()
@@ -1321,18 +1327,18 @@ class AppController:
         )
         btn_save.pack(side="right")
 
-    def handle_rename_group(self, group_name: str) -> None:
+    def handle_rename_group(self, group_id: str) -> None:
         """Opens the group editor - the name only. Course settings (course
         code, tasks, OA, task emails) moved to the Settings screen
         (developer's call, 2026-10-27). Renaming never changes the course
         code, so a course group can be renamed freely."""
+        target_group = self._find_group_by_id(group_id)
+        if not target_group:
+            messagebox.showerror("Error", "Could not find that group to edit.")
+            return
+        group_name = target_group.name
         if group_name == "General":
             messagebox.showwarning("Edit Group", "The default 'General' group cannot be edited.")
-            return
-
-        target_group = next((g for g in self.groups if g.name == group_name), None)
-        if not target_group:
-            messagebox.showerror("Error", f"Could not find group '{group_name}' to edit.")
             return
 
         main_win = self.right_workspace.winfo_toplevel()
@@ -1388,11 +1394,8 @@ class AppController:
             self.group_repo.save_groups(self.groups)
 
             if self.nav_panel:
-                self.nav_panel.groups = self.groups
-                group_names = [g.name for g in self.groups]
-                self.nav_panel.group_dropdown.configure(values=group_names)
-                self.nav_panel.group_dropdown.set(new_name)
-                self.nav_panel.refresh_active_group_display(new_name)
+                self.nav_panel.refresh_data(self.groups, self.scenarios_raw)
+                self.nav_panel.select_group(target_group.id)
 
             self.activity_logger.log(f"Edited group '{group_name}' (now '{new_name}')")
             dialog.destroy()
@@ -1405,18 +1408,19 @@ class AppController:
         )
         btn_save.pack(side="right")
 
-    def handle_delete_group(self, group_name: str) -> None:
+    def handle_delete_group(self, group_id: str) -> None:
         """Deletes a group and any actions assigned to it, after confirmation."""
+        target_group = self._find_group_by_id(group_id)
+        if not target_group:
+            messagebox.showerror("Error", "Could not find that group to delete.")
+            return
+        group_name = target_group.name
         # Guard against deleting default/protected group
         if group_name == "General":
             messagebox.showwarning("Delete Group", "The default 'General' group cannot be deleted.")
             return
 
-        target_group = next((g for g in self.groups if g.name == group_name), None)
-        actions_in_group = (
-            [a for a in self.action_repo.load_actions() if a.group_id == target_group.id]
-            if target_group else []
-        )
+        actions_in_group = [a for a in self.action_repo.load_actions() if a.group_id == target_group.id]
 
         warning = (
             f"❌ Are you sure you want to delete this group?\n\n"
@@ -1432,7 +1436,7 @@ class AppController:
         confirm = messagebox.askokcancel("Delete Group Warning", warning)
 
         if confirm:
-            success = self.group_repo.delete_group(group_name)
+            success = self.group_repo.delete_group(target_group.id)
             if success:
                 # Cascade: a deleted group's actions can't be reassigned to
                 # another group without risking silent, confusing behavior,
@@ -1468,7 +1472,7 @@ class AppController:
 
         action_id = action_data.get("id")
         action_name = action_data.get("name", "").strip()
-        group_name = action_data.get("group_name")
+        group_id = action_data.get("group_id") or ""
         is_welcome_email = action_data.get("is_welcome_email", False)
 
         if not action_name:
@@ -1493,23 +1497,21 @@ class AppController:
             )
             return False
 
-        # 1. Manage Group Welcome Email Conflicts & Scenario Linking
-        target_group = next((g for g in self.groups if g.name == group_name), None)
+        if action_data.get("is_text") and contains_link(action_data.get("text_body", "")):
+            if not messagebox.askyesno("Link in Text", TEXT_LINK_WARNING):
+                return False
 
-        # A rename: groups list actions by name, so swap the saved name (found
-        # by this action's ID) for the new one, in place. Appending alone left
-        # the old name listed beside the new one.
-        previous = next((a for a in self.action_repo.load_actions() if a.id == action_id), None)
-        if previous and previous.name != action_name:
-            for group in self.groups:
-                if previous.name in group.scenarios:
-                    idx = group.scenarios.index(previous.name)
-                    group.scenarios[idx] = action_name
+        # 1. Manage Group Welcome Email Conflicts & Scenario Linking
+        target_group = self._find_group_by_id(group_id)
 
         if target_group:
-            # Link action name to group scenarios list for UI rendering
-            if action_name not in target_group.scenarios:
-                target_group.scenarios.append(action_name)
+            # Groups list their actions by ID. Moving an action to another
+            # group takes it off the old group's list, so it shows in one place.
+            for group in self.groups:
+                if group is not target_group and action_id in group.scenarios:
+                    group.scenarios.remove(action_id)
+            if action_id not in target_group.scenarios:
+                target_group.scenarios.append(action_id)
 
             current_welcome_id = target_group.welcome_action_id
 
@@ -1572,10 +1574,7 @@ class AppController:
         self._reload_scenarios_dict()
 
         if self.nav_panel:
-            active_group = self.nav_panel.group_dropdown.get()
-            self.nav_panel.groups = self.groups
-            self.nav_panel.scenarios_raw = self.scenarios_raw
-            self.nav_panel.refresh_active_group_display(active_group)
+            self.nav_panel.refresh_data(self.groups, self.scenarios_raw)
 
         self.activity_logger.log(f"Saved action '{action_name}'")
         messagebox.showinfo("Success", "Action saved successfully!")
@@ -1606,58 +1605,32 @@ class AppController:
         self.template_repo.save(new_template)
         return new_template.id
 
-    def handle_delete_action(self, action_name: str) -> None:
+    def handle_delete_action(self, action_id: str) -> None:
         """Deletes an action after user confirmation and updates the UI."""
-        # 1. Fetch action objects list or dict
-        actions = self.action_repo.load_actions()
-        target_action = None
-
-        if isinstance(actions, list):
-            target_action = next((a for a in actions if getattr(a, "name", None) == action_name), None)
-        elif isinstance(actions, dict):
-            target_action = actions.get(action_name)
-
-        # 2. Fallback check if not found directly in repo output
-        action_id = None
-        target_name = action_name
-
-        if target_action:
-            action_id = getattr(target_action, "id", None)
-            target_name = getattr(target_action, "name", action_name)
-        else:
-            if isinstance(self.scenarios_raw, dict) and action_name in self.scenarios_raw:
-                raw_item = self.scenarios_raw[action_name]
-                action_id = getattr(raw_item, "id", None) if not isinstance(raw_item, dict) else raw_item.get("id")
-            else:
-                messagebox.showerror("Error", f"Could not find action '{action_name}' to delete.")
-                return
+        target_action = self.scenarios_raw.get(action_id)
+        if target_action is None:
+            messagebox.showerror("Error", "Could not find that action to delete. It may have been deleted already.")
+            return
+        target_name = target_action.name
 
         msg = (
             f"❌ Are you sure you want to delete this action?\n\n"
             f"Action: {target_name}\n"
-            f"Action ID: {action_id if action_id else 'N/A'}\n\n"
+            f"Action ID: {action_id}\n\n"
             f"This action cannot be undone!"
         )
 
         confirm = messagebox.askokcancel("Delete Action Warning", msg)
         if confirm:
-            # 1. Delete action from repo using ID or name
-            delete_key = action_id if action_id else action_name
-            if hasattr(self.action_repo, "delete_action"):
-                self.action_repo.delete_action(delete_key)
+            self.action_repo.delete_action(action_id)
+            self.group_repo.clear_welcome_action_id(action_id)
 
-            # 2. Clear welcome email association if present
-            if action_id and hasattr(self.group_repo, "clear_welcome_action_id"):
-                self.group_repo.clear_welcome_action_id(action_id)
-
-            # 3. Remove action name from group scenarios
+            # Take it off its group's list (groups list actions by ID).
             for group in self.groups:
-                if hasattr(group, "scenarios") and action_name in group.scenarios:
-                    group.scenarios.remove(action_name)
-            if hasattr(self.group_repo, "save_groups"):
-                self.group_repo.save_groups(self.groups)
+                if action_id in group.scenarios:
+                    group.scenarios.remove(action_id)
+            self.group_repo.save_groups(self.groups)
 
-            # 4. Reload state & refresh UI safely
             self.groups = self.group_repo.load_groups()
             self._reload_scenarios_dict()
 
@@ -1666,6 +1639,21 @@ class AppController:
 
             self.activity_logger.log(f"Deleted action '{target_name}'")
             messagebox.showinfo("Success", f"Action '{target_name}' was successfully deleted.")
+
+    def template_uses(self, template_id: str, skip_action_id: Optional[str] = None) -> List[str]:
+        """The saved Actions and course email rows using an email, by ID
+        (template_usage.py), for the "Are you sure?" before deleting it."""
+        return template_usage.template_uses(template_id, self.action_repo.load_actions(), self.groups, skip_action_id)
+
+    def delete_template(self, template_id: str) -> bool:
+        """Deletes an email by ID, once the screen has asked "Are you sure?".
+        What used it keeps pointing at it and fails to send it, with a clear
+        reason, until another email is picked."""
+        template = self.template_repo.get_by_id(template_id)
+        deleted = self.template_repo.delete(template_id)
+        if deleted:
+            self.activity_logger.log(f"Deleted email '{template.name if template else template_id}'")
+        return deleted
 
     def handle_stop_requested(self) -> None:
         """The nav panel's ⛔ STOP button - same as the progress window's

@@ -127,5 +127,5 @@ def resource_problems(course: str, rows: List[dict]) -> List[str]:
         if not title:
             problems.append(f"{course}: the resource with URL {url} needs a title.")
         elif not re.match(r"https?://\S+$", url):
-            problems.append(f"{course}: the resource '{title}' needs a full URL starting with https://")
+            problems.append(f"{course}: the resource '{title}' needs a full URL starting with http:// or https://")
     return problems

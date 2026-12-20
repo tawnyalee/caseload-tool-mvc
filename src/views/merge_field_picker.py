@@ -5,7 +5,7 @@ Entry/Textbox at the current cursor position, then resets itself back to
 its placeholder - same reset pattern TemplateEditorModal already uses for
 its font-size menu.
 
-Where an email body is written (`include_resources=True`), it also lists
+Where an email body or a note is written (`include_resources=True`), it also lists
 every course's resources from Settings ("D424 — Task 3 Guide"), which
 insert a resource token that becomes a link when the email goes out
 (course_resources.py). The list is read when the menu is built; the

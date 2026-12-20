@@ -24,6 +24,7 @@ from typing import Callable, Dict, List, Optional
 from src.models.action import Action
 from src.models.group import Group
 from src.models.saved_batch import SavedBatch
+from src.services.id_labels import unique_labels
 from src.services.built_in_steps import BUILT_IN_GROUP_LABEL, BUILT_IN_STEPS, is_built_in
 
 _NO_SAVED_BATCH_SELECTED = "— Select a saved batch —"
@@ -38,7 +39,7 @@ class BatchRunModal(ctk.CTkToplevel):
         groups: List[Group],
         on_run: Optional[Callable[[List[Action], List[str]], None]] = None,
         saved_batches: Optional[List[SavedBatch]] = None,
-        on_save_batch: Optional[Callable[[str, List[str]], SavedBatch]] = None,
+        on_save_batch: Optional[Callable[[str, List[str], Optional[str]], SavedBatch]] = None,
         on_delete_batch: Optional[Callable[[str], None]] = None,
     ):
         super().__init__(master)
@@ -230,10 +231,14 @@ class BatchRunModal(ctk.CTkToplevel):
 
     # --- Saved Batches ---------------------------------------------------
 
+    def _saved_batch_labels(self) -> Dict[str, str]:
+        """{batch id: dropdown label}; same-named batches get different labels."""
+        return unique_labels((b.id, b.name) for b in self._saved_batches)
+
     def _saved_batch_menu_values(self) -> List[str]:
         if not self._saved_batches:
             return [_NO_SAVED_BATCHES_YET]
-        return [_NO_SAVED_BATCH_SELECTED] + [b.name for b in self._saved_batches]
+        return [_NO_SAVED_BATCH_SELECTED] + list(self._saved_batch_labels().values())
 
     def _refresh_saved_batch_menu(self) -> None:
         values = self._saved_batch_menu_values()
@@ -242,11 +247,13 @@ class BatchRunModal(ctk.CTkToplevel):
         if self._saved_batch_var.get() not in values:
             self._saved_batch_var.set(values[0])
 
-    def _saved_batch_by_name(self, name: str) -> Optional[SavedBatch]:
-        return next((b for b in self._saved_batches if b.name == name), None)
+    def _saved_batch_by_label(self, label: str) -> Optional[SavedBatch]:
+        """The batch a dropdown label stands for, found by its ID."""
+        batch_id = next((bid for bid, lbl in self._saved_batch_labels().items() if lbl == label), None)
+        return next((b for b in self._saved_batches if b.id == batch_id), None)
 
-    def _on_saved_batch_selected(self, name: str) -> None:
-        batch = self._saved_batch_by_name(name)
+    def _on_saved_batch_selected(self, label: str) -> None:
+        batch = self._saved_batch_by_label(label)
         if batch is None:
             return  # placeholder / "(no saved batches yet)" - nothing to load
 
@@ -287,22 +294,26 @@ class BatchRunModal(ctk.CTkToplevel):
         if not name:
             return  # cancelled
 
-        existing = self._saved_batch_by_name(name)
+        # Saving under a name already in use replaces that batch (asks
+        # first), so Save doesn't make a second batch with the same name.
+        # The replaced batch is then written by its ID.
+        existing = next(
+            (b for b in self._saved_batches if b.name.strip().lower() == name.strip().lower()), None
+        )
         if existing and not self._confirm_overwrite(name):
             return
 
-        saved = self._on_save_batch(name, list(self._selected_ids))
+        saved = self._on_save_batch(name, list(self._selected_ids), existing.id if existing else None)
         self._saved_batches = [b for b in self._saved_batches if b.id != saved.id]
         self._saved_batches.append(saved)
         self._refresh_saved_batch_menu()
-        self._saved_batch_var.set(saved.name)
+        self._saved_batch_var.set(self._saved_batch_labels()[saved.id])
 
     def _handle_delete_saved_batch_clicked(self) -> None:
-        name = self._saved_batch_var.get()
-        batch = self._saved_batch_by_name(name)
+        batch = self._saved_batch_by_label(self._saved_batch_var.get())
         if batch is None:
             return
-        if not self._confirm_delete(name):
+        if not self._confirm_delete(batch.name):
             return
 
         if self._on_delete_batch:

@@ -67,7 +67,13 @@ def test_settings_rows_drop_blanks_keep_ids_and_list_problems():
     assert cleaned[0] == {"id": "keepme0001", "title": "Guide", "url": "https://example.test"}
     assert len(cleaned) == 2 and cleaned[1]["id"]  # a new row gets an internal ID
     problems = cr.resource_problems("D424", cleaned)
-    assert problems == ["D424: the resource 'No link' needs a full URL starting with https://"]
+    assert problems == ["D424: the resource 'No link' needs a full URL starting with http:// or https://"]
+
+
+def test_http_resource_urls_are_allowed():
+    """Some resources start with http:// (developer, 2026-12-20)."""
+    rows = cr.clean_resources([{"id": "", "title": "Old site", "url": "http://example.test/page"}])
+    assert cr.resource_problems("D424", rows) == []
 
 
 def test_resources_are_saved_and_loaded_with_the_course(tmp_path):

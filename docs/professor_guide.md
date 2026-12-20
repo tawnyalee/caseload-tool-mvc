@@ -57,7 +57,7 @@ A **group** is usually one course. Pick it from the **Scenario Groups** dropdown
 - **⚙ Settings → Courses** sets each group's details: whether it's a course, its **course code**, whether it **has tasks** and **how many**, and whether it **has an objective assessment** (a course can have tasks, an OA, or both). Click **💾 Save Settings** when done. You can set up one course at a time: finished courses save even if another is incomplete, and a popup lists any that weren't saved and why.
 - **Default Outlook Signature** (top of **⚙ Settings**): optional. New Actions start with it, and you can still change it on any Action. **🎯 Send Task Emails** and **🎓 Send OA Emails** need it.
 - **Save notes directly to Salesforce (faster)** (just below it, on by default): notes and follow-ups are sent straight to Salesforce. Untick it to have them go through Salesforce's note form instead, which works the same but takes about 30 seconds or more per student. It applies to this computer only, and takes effect when you click **Save Settings**.
-- **Task emails** (in the same card, once a course has tasks): each row is the task a student **just passed**, so **Passed Task 1** is your email about Task 2. Choose a saved email, or use **➕ New** and **✏️ Edit** to write one, the same as on an Action. Then click **💾 Save Settings**. There's no row for a course's last task, and OAs aren't included yet.
+- **Task emails** (in the same card, once a course has tasks): each row is the task a student **just passed**, so **Passed Task 1** is your email about Task 2. Choose a saved email, or use **➕ New**, **✏️ Edit** and **❌ Delete**, the same as on an Action. Then click **💾 Save Settings**. There's no row for a course's last task, and OAs aren't included yet.
 - **This course requires sequential submission** (under **Has tasks**, ticked by default): leave it ticked when students must submit tasks in order. Untick it for a course where they can submit tasks in any order. Its rows then become **Task 1 Support**, **Task 2 Support** and so on, one for each task. After any pass, the student gets the email for the lowest task they haven't submitted yet, and a student who has submitted every task gets nothing. Any submission counts, including one that came back for revisions. Each setting keeps its own emails, so switching back doesn't lose them.
 - **❌ Delete** removes it **and all of its Actions** (you'll be asked to confirm).
 - **General** is always there and can't be renamed or deleted.
@@ -68,7 +68,7 @@ An **Action** is one kind of outreach, such as "Day 3 Follow Up". Click **+ Add 
 
 1. **Action Name** — what you'll see in the list.
 2. **Select Communication Method(s)** — check **Send Email**, **Send Text**, or both. (Texting is new; see "Texting" below.)
-3. **Email Details** — the subject, your **Outlook signature**, and the email body (choose a template, or create one with **➕ New**). Choosing a different email asks **Are you sure?** first, here and in every email row in **⚙ Settings**; **No** keeps the email you had. **✏️ Edit** changes that email everywhere it's used, then says **Message successfully changed.**
+3. **Email Details** — the subject, your **Outlook signature**, and the email body (choose a template, or create one with **➕ New**). Choosing a different email asks **Are you sure?** first, here and in every email row in **⚙ Settings**; **No** keeps the email you had. **✏️ Edit** changes that email everywhere it's used, then says **Message successfully changed.** **❌ Delete** asks **Are you sure?** first; if other Actions or Dashboard sends (a course's task or OA emails) use that email, it lists them, since they can't send it once it's gone. The same goes for **❌ Delete** in Settings. Two emails with the same name show the start of their internal ID after the name, such as "Welcome (3f2a)", so you can tell them apart.
 4. **Select Filters for Roster** — **➕ Add Filter Rule** narrows who it goes to (course, task status, dates, momentum, and more). With no filters, it goes to everyone in the group's course (or your whole caseload, for an Action in General).
 5. **Note Details** — what to record in Salesforce after the email is sent: the note subject and body, plus an optional **follow-up note** for the roster view. These fields are only available when Send Email is checked.
 6. **Is Group Welcome Email** — check this on the one Action per group that **✉️ Send Welcome Emails** should run.
@@ -105,7 +105,7 @@ An OA pass only shows in Salesforce's **Essential Actions** list, not on your ca
 
 ### Personalizing emails
 
-Use **Insert Field** while writing an email subject or body to add details that fill in for each student. You can also type them (with the double braces, e.g. **{{last_passed_task}}**) into **Note Details** — the note subject, body, and follow-up note:
+Use **Insert Field** while writing an email subject or body, or a note's subject, body or follow-up note, to add details that fill in for each student. You can also type them with the double braces, e.g. **{{last_passed_task}}**:
 
 - **Student First Name** — `{{student_name}}` (their preferred name if Salesforce has one, otherwise their first name, never their full name)
 - **Course Code** — `{{course_code}}`
@@ -116,13 +116,14 @@ Use **Insert Field** while writing an email subject or body to add details that 
 
 ### Course resources
 
-Links you use often, such as a task guide or a checklist, can be saved once per course and added to any email.
+Links you use often, such as a task guide or a checklist, can be saved once per course and added to any email or note.
 
-1. In **⚙ Settings**, on the course's card, click **➕ Add Resource**. Enter a **title** (what the student sees) and the full **URL** (starting with https://). Add as many as you like, or none. **✖ Remove** deletes one.
+1. In **⚙ Settings**, on the course's card, click **➕ Add Resource**. Enter a **title** (what the student sees) and the full **URL** (starting with http:// or https://). Add as many as you like, or none. **✖ Remove** deletes one.
 2. Click **💾 Save Settings**.
 3. When writing an email, open **Insert Field** and pick the resource, listed as "D424 — Task 3 Guide". The email shows something like `{{resource:Task 3 Guide|a1b2c3d4e5}}` while you edit; each student gets a clickable link.
+4. To record which resources you sent, pick them from **Insert Field** in the **Note Details** too. In the Salesforce note, a resource appears as its title and URL.
 
-Change a resource's title or URL in Settings, and every email using it sends the new one from then on. If you remove a resource that an email still uses, the review window shows **[missing resource: …]**, and that email isn't sent, so you can fix it. In notes and texts, a resource appears as its title and URL.
+Change a resource's title or URL in Settings, and every email using it sends the new one from then on. If you remove a resource that an email still uses, the review window shows **[missing resource: …]**, and that email isn't sent, so you can fix it. In notes, a resource appears as its title and URL. WGU policy is not to send links in texts, so text fields have no Insert Field menu, and **Save Action** asks **Are you sure?** if a text has a link in it.
 
 ## Sending
 
@@ -172,6 +173,7 @@ Texting is **new and still being tested**. When an Action has **Send Text** chec
 - Each one is **scheduled**, never sent instantly: for the first time that's between **10 AM and 8 PM in every recipient's own time zone**. US time zones from Hawaii to Eastern always share such a time.
 - **The app schedules each text itself.** It fills in the students, message, name, date and time, then clicks **Schedule**. If Mongoose doesn't close the form afterward, those texts are listed as failed, with a screenshot, so you can check them in Mongoose.
 - The **Text Subject** becomes the text's **Message Name** in Mongoose. Fields like **{{student_name}}** work in the text and its subject.
+- **No links in texts** (WGU policy). If a text has a web address or a resource in it, **Save Action** warns "WGU Policy is to not send links in texts. Are you sure you want to proceed?" and lets you choose.
 - A text can be at most **150 characters**. The Action shows a live count, and Save Action refuses a longer one. Fields like {{student_name}} count as written, so leave some room: if a filled-in text comes out over 150, that student is skipped and listed in the results.
 - A student is **skipped and listed** in the results when the app can't place them safely: no texting ID (try **↻ Refresh Caseload**), no time zone, or not found in that course's Mongoose department (for example, they opted out). The app searches for each student for up to 30 seconds, and twice, before deciding they aren't there. Every other step in Mongoose also gets up to 30 seconds. The rest of the class still gets the message. Text those students by hand if needed.
 - Texts never write a Salesforce note — Mongoose notes them itself.

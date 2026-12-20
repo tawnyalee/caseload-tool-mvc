@@ -354,3 +354,89 @@ def test_no_gap_above_add_resource_when_a_course_has_none(ctk_root):
         assert not card.resource_rows_frame.winfo_ismapped()
     finally:
         view.destroy()
+
+
+def _course_with_rows(template_id="T1"):
+    return Group(
+        name="D424", group_id="G1", is_course=True, course_code="D424", has_tasks=True, task_count=3,
+        task_emails={"1": {"template_id": template_id, "subject": "x"}},
+    )
+
+
+def test_every_email_row_has_new_edit_and_delete(ctk_root):
+    group = _course_with_rows()
+    group.has_objective_assessment = True
+    view = SettingsView(ctk_root, groups=[group], on_save=lambda *_: None, templates=[("T1", "Task 1 email")],
+                        delete_template=lambda _id: True)
+    try:
+        buttons = [w.cget("text") for w in view.cards[0].emails_frame.winfo_children() if isinstance(w, ctk.CTkButton)]
+        oa_buttons = [
+            w.cget("text") for f in view.cards[0].emails_frame.winfo_children() if isinstance(f, ctk.CTkFrame)
+            for w in f.winfo_children() if isinstance(w, ctk.CTkButton)
+        ]
+        assert buttons.count("❌ Delete") == 2  # Passed Task 1 and 2
+        assert "❌ Delete" in oa_buttons and "➕ New" in oa_buttons and "✏️ Edit" in oa_buttons
+    finally:
+        view.destroy()
+
+
+def test_delete_asks_names_other_uses_then_clears_the_rows(ctk_root):
+    templates = [("T1", "Task 1 email")]
+    deleted = []
+
+    def delete(template_id):
+        deleted.append(template_id)
+        templates.clear()
+        return True
+
+    class _Template:
+        id, name = "T1", "Task 1 email"
+
+    view = SettingsView(
+        ctk_root, groups=[_course_with_rows()], on_save=lambda *_: None, load_templates=lambda: list(templates),
+        get_template=lambda _id: _Template(), delete_template=delete,
+        find_template_uses=lambda _id: ["Action: D424 Welcome"],
+    )
+    try:
+        card = view.cards[0]
+        assert card._email_widgets[1].get() == "Task 1 email"
+        with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True) as ask:
+            card._delete_chosen(1)
+        message = ask.call_args[0][1]
+        assert "• Action: D424 Welcome" in message and "'Task 1 email'" in message
+        assert deleted == ["T1"]
+        assert view.cards[0]._email_widgets[1].get() == "(no email)"
+    finally:
+        view.destroy()
+
+
+def test_delete_with_no_other_uses_doesnt_mention_them_and_no_keeps_it(ctk_root):
+    deleted = []
+
+    class _Template:
+        id, name = "T1", "Task 1 email"
+
+    view = SettingsView(
+        ctk_root, groups=[_course_with_rows()], on_save=lambda *_: None, templates=[("T1", "Task 1 email")],
+        get_template=lambda _id: _Template(), delete_template=deleted.append, find_template_uses=lambda _id: [],
+    )
+    try:
+        with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=False) as ask:
+            view.cards[0]._delete_chosen(1)
+        assert "Other Actions" not in ask.call_args[0][1]
+        assert deleted == []
+    finally:
+        view.destroy()
+
+
+def test_same_named_emails_have_different_labels_in_settings(ctk_root):
+    view = SettingsView(
+        ctk_root, groups=[_course_with_rows("bbbb2")], on_save=lambda *_: None,
+        templates=[("aaaa1", "Welcome"), ("bbbb2", "Welcome")],
+    )
+    try:
+        card = view.cards[0]
+        assert card._email_widgets[1].get() == "Welcome (bbbb)"
+        assert card.read()["task_emails"]["1"]["template_id"] == "bbbb2"
+    finally:
+        view.destroy()

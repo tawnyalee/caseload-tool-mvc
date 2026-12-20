@@ -4,6 +4,7 @@ been sent (for tests), and the placeholder the app uses where texting isn't
 available. The real adapter (mongoose_text_sender.py) implements this same
 interface.
 """
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Set
@@ -13,6 +14,17 @@ from src.models.student import Student
 
 # The most Mongoose should get in one text (developer, 2026-10-31).
 MAX_TEXT_LENGTH = 150
+
+# WGU policy: no links in texts (developer, 2026-12-20). The app doesn't
+# block them; Save Action warns and lets the professor choose.
+TEXT_LINK_WARNING = "WGU Policy is to not send links in texts. Are you sure you want to proceed?"
+_LINK = re.compile(r"https?://|www\.|\{\{resource:", re.IGNORECASE)
+
+
+def contains_link(text: str) -> bool:
+    """True if `text` has a web address (http://, https://, www.) or a
+    course resource from Insert Field."""
+    return bool(_LINK.search(text or ""))
 
 
 class TextSkipped(Exception):

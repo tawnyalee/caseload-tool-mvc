@@ -45,17 +45,25 @@ def test_add_action_view_initialization(ctk_root):
 
 
 def test_add_action_view_selects_initial_group_on_add(ctk_root):
-    """Verify that initial_group_name is selected when adding a new action."""
-    mock_controller = MockController()
-    groups = ["Group A", "Group B", "Group C"]
-    
-    view = AddActionView(
-        master=ctk_root,
-        controller=mock_controller,
-        groups=groups,
-        initial_group_name="Group B"
-    )
+    """The group picked in the nav panel (by ID) is selected for a new action."""
+    groups = [Group(name=n, group_id=f"G-{n[-1]}") for n in ("Group A", "Group B", "Group C")]
+
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=groups, initial_group_id="G-B")
+
     assert view.group_dropdown.get() == "Group B"
+    assert view.get_action_data()["group_id"] == "G-B"
+
+
+def test_same_named_groups_get_different_labels_and_save_the_picked_id(ctk_root):
+    """Two groups with one name: each has its own label, and saving sends
+    the ID of the one picked (developer, 2026-12-20: by ID, never name)."""
+    groups = [Group(name="D424", group_id="aaaa1111"), Group(name="D424", group_id="bbbb2222")]
+
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=groups, initial_group_id="bbbb2222")
+
+    assert view.group_dropdown.cget("values") == ["D424 (aaaa)", "D424 (bbbb)"]
+    assert view.group_dropdown.get() == "D424 (bbbb)"
+    assert view.get_action_data()["group_id"] == "bbbb2222"
 
 
 def test_new_action_starts_with_one_blank_filter_row(ctk_root):
@@ -126,21 +134,26 @@ def test_editing_an_action_with_no_saved_filters_still_shows_one_blank_row(ctk_r
 
 
 def test_add_action_view_prioritizes_action_data_group_on_edit(ctk_root):
-    """Verify that action_data's assigned group takes precedence when editing."""
-    mock_controller = MockController()
-    groups = ["Group A", "Group B", "Group C"]
-    dummy_action_data = {
-        "group_name": "Group C"
-    }
+    """The action's own group (by ID) takes precedence when editing."""
+    groups = [Group(name=n, group_id=f"G-{n[-1]}") for n in ("Group A", "Group B", "Group C")]
 
     view = AddActionView(
         master=ctk_root,
-        controller=mock_controller,
+        controller=MockController(),
         groups=groups,
-        initial_group_name="Group A",  # Selected in nav, but editing Group C
-        action_data=dummy_action_data
+        initial_group_id="G-A",  # Selected in nav, but editing Group C
+        action_data={"group_id": "G-C"},
     )
     assert view.group_dropdown.get() == "Group C"
+
+
+def test_an_action_whose_group_was_deleted_opens_in_the_nav_group(ctk_root):
+    groups = [Group(name="General", group_id="G-GEN")]
+    view = AddActionView(
+        master=ctk_root, controller=MockController(), groups=groups,
+        initial_group_id="G-GEN", action_data={"group_id": "gone"},
+    )
+    assert view.get_action_data()["group_id"] == "G-GEN"
 
 
 def test_delete_unrelated_template_restores_actions_own_template(ctk_root, tmp_path):
@@ -162,7 +175,7 @@ def test_delete_unrelated_template_restores_actions_own_template(ctk_root, tmp_p
     view.email_body_dropdown.set("Bye")
 
     # ...then deletes it.
-    with patch("src.views.add_action_view.messagebox.askokcancel", return_value=True):
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True):
         view._on_delete_template_click()
 
     assert view.email_body_dropdown.get() == "Hiya"
@@ -183,10 +196,11 @@ def test_delete_actions_own_template_warns_and_falls_back_to_new_custom(ctk_root
     view = AddActionView(master=ctk_root, controller=controller, action_data=action_data)
     assert view.email_body_dropdown.get() == "Hiya"
 
-    with patch("src.views.add_action_view.messagebox.askokcancel", return_value=True) as mock_confirm:
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True) as mock_confirm:
         view._on_delete_template_click()
         warning_text = mock_confirm.call_args[0][1]
         assert "currently assigned to this action" in warning_text
+        assert "Other Actions" not in warning_text  # nothing else uses it, so nothing else is named
 
     assert view.email_body_dropdown.get() == "New / Custom Template"
     assert repo.get_by_id(assigned.id) is None
@@ -203,7 +217,7 @@ def test_new_action_gets_a_real_id_immediately(ctk_root):
 
 def test_checking_welcome_box_with_no_existing_claim_sets_it_silently(ctk_root):
     group = Group(name="Group A", welcome_action_id=None)
-    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_name="Group A")
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_id=group.id)
 
     view.chk_welcome_email.toggle()  # simulates an actual user click, incl. firing `command`
 
@@ -213,7 +227,7 @@ def test_checking_welcome_box_with_no_existing_claim_sets_it_silently(ctk_root):
 
 def test_checking_welcome_box_with_existing_claim_prompts_and_confirms(ctk_root):
     group = Group(name="Group A", welcome_action_id="some-other-action-id")
-    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_name="Group A")
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_id=group.id)
 
     with patch("src.views.add_action_view.messagebox.askyesno", return_value=True) as mock_confirm:
         view.chk_welcome_email.toggle()
@@ -225,7 +239,7 @@ def test_checking_welcome_box_with_existing_claim_prompts_and_confirms(ctk_root)
 
 def test_checking_welcome_box_with_existing_claim_reverts_on_cancel(ctk_root):
     group = Group(name="Group A", welcome_action_id="some-other-action-id")
-    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_name="Group A")
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_id=group.id)
 
     with patch("src.views.add_action_view.messagebox.askyesno", return_value=False):
         view.chk_welcome_email.toggle()
@@ -235,11 +249,8 @@ def test_checking_welcome_box_with_existing_claim_reverts_on_cancel(ctk_root):
 
 
 def test_unchecking_welcome_box_clears_own_claim(ctk_root):
-    view = AddActionView(master=ctk_root, controller=MockController())
     group = Group(name="Group A", welcome_action_id=None)
-    view.groups = [group]
-    view.group_dropdown.configure(values=["Group A"])
-    view.group_dropdown.set("Group A")
+    view = AddActionView(master=ctk_root, controller=MockController(), groups=[group], initial_group_id=group.id)
 
     view.chk_welcome_email.toggle()  # check it
     assert group.welcome_action_id == view.action_id
@@ -402,3 +413,106 @@ def test_opening_an_action_never_asks_and_the_email_box_cannot_be_typed_in(ctk_r
         view, _bye = _view_with_two_emails(ctk_root, tmp_path)
     ask.assert_not_called()
     assert view.email_body_dropdown.cget("state") == "readonly"
+
+
+class _ControllerWithUses:
+    """A controller whose emails are used elsewhere, to test Delete's warning."""
+    def __init__(self, template_repo, uses):
+        self.template_repo = template_repo
+        self.uses = uses
+        self.deleted = []
+        self.asked_for = None
+
+    def template_uses(self, template_id, skip_action_id=None):
+        self.asked_for = (template_id, skip_action_id)
+        return self.uses
+
+    def delete_template(self, template_id):
+        self.deleted.append(template_id)
+        return self.template_repo.delete(template_id)
+
+
+def test_deleting_an_email_used_elsewhere_names_those_uses_and_asks(ctk_root, tmp_path):
+    repo = TemplateRepository(file_path=str(tmp_path / "templates.json"))
+    email = EmailTemplate(name="Hiya", body="Hi")
+    repo.save(email)
+    controller = _ControllerWithUses(repo, ["Action: D424 Welcome", "D424 - Passed Task 1 (Dashboard: Send Task Emails)"])
+    view = AddActionView(master=ctk_root, controller=controller, action_data={"id": "ACT-1", "template_id": email.id})
+
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=True) as ask:
+        view._on_delete_template_click()
+
+    message = ask.call_args[0][1]
+    assert "Other Actions or Dashboard sends use this email" in message
+    assert "• Action: D424 Welcome" in message and "• D424 - Passed Task 1" in message
+    assert controller.asked_for == (email.id, "ACT-1")  # the open Action has its own warning
+    assert controller.deleted == [email.id]
+
+
+def test_answering_no_keeps_the_email(ctk_root, tmp_path):
+    repo = TemplateRepository(file_path=str(tmp_path / "templates.json"))
+    email = EmailTemplate(name="Hiya", body="Hi")
+    repo.save(email)
+    controller = _ControllerWithUses(repo, ["Action: Other"])
+    view = AddActionView(master=ctk_root, controller=controller, action_data={"id": "ACT-1", "template_id": email.id})
+
+    with patch("src.views.email_change_confirm.messagebox.askyesno", return_value=False):
+        view._on_delete_template_click()
+
+    assert controller.deleted == []
+    assert repo.get_by_id(email.id) is not None
+    assert view.email_body_dropdown.get() == "Hiya"
+
+
+def test_same_named_emails_get_different_labels_and_keep_their_own_ids(ctk_root, tmp_path):
+    """The bug from the handoff: two emails named alike made Save pick the
+    wrong one. Each now has its own label, tied to its own ID."""
+    repo = TemplateRepository(file_path=str(tmp_path / "templates.json"))
+    first = EmailTemplate(name="D424WelcomeEmail", body="one", template_id="aaaa0001")
+    second = EmailTemplate(name="D424WelcomeEmail", body="two", template_id="bbbb0002")
+    repo.save(first)
+    repo.save(second)
+
+    view = AddActionView(
+        master=ctk_root, controller=MockControllerWithTemplates(repo),
+        action_data={"id": "ACT-1", "is_email": True, "template_id": first.id},
+    )
+
+    assert view.email_body_dropdown.get() == "D424WelcomeEmail (aaaa)"
+    assert view.get_action_data()["template_id"] == first.id
+    assert list(view.email_body_dropdown.cget("values"))[1:] == ["D424WelcomeEmail (aaaa)", "D424WelcomeEmail (bbbb)"]
+
+
+def test_every_note_field_has_insert_field_with_resources(ctk_root):
+    """Notes can record which resources were sent (developer, 2026-12-20)."""
+    from src.views import merge_field_picker
+    with patch.object(merge_field_picker.course_resources, "all_resources",
+                      return_value=[{"course": "D424", "title": "Guide", "id": "abcdef12", "url": "http://x"}]):
+        view = AddActionView(master=ctk_root, controller=MockController())
+
+    for menu, field in (
+        (view.note_subject_merge_field_menu, view.note_subject),
+        (view.note_body_merge_field_menu, view.note_body),
+        (view.followup_merge_field_menu, view.followup_note),
+    ):
+        assert "D424 — Guide" in menu.cget("values")
+
+    view.send_email_var.set("on")
+    view._toggle_email_section()
+    view.note_subject_merge_field_menu._command("D424 — Guide")
+    assert "{{resource:Guide|abcdef12}}" in view.note_subject.get()
+
+
+def test_note_insert_field_menus_are_greyed_out_with_the_note_fields(ctk_root):
+    view = AddActionView(master=ctk_root, controller=MockController())
+    assert view.note_body_merge_field_menu.cget("state") == "disabled"
+    view.send_email_var.set("on")
+    view._toggle_email_section()
+    assert view.note_body_merge_field_menu.cget("state") == "normal"
+
+
+def test_text_fields_have_no_insert_field_menu(ctk_root):
+    """Links can't be texted, so text fields offer no resources."""
+    view = AddActionView(master=ctk_root, controller=MockController())
+    menus = [w for w in view.text_container.winfo_children() if isinstance(w, ctk.CTkOptionMenu)]
+    assert menus == []

@@ -106,10 +106,10 @@ class GroupRepository:
         self.save_groups(groups)
         return new_group
 
-    def delete_group(self, group_name: str) -> bool:
-        """Removes a group by name and updates the JSON storage."""
+    def delete_group(self, group_id: str) -> bool:
+        """Removes a group by ID (never by name) and updates the JSON storage."""
         groups = self.load_groups()
-        updated_groups = [g for g in groups if g.name != group_name]
+        updated_groups = [g for g in groups if g.id != group_id]
         
         # If lengths match, no group was found to delete
         if len(groups) == len(updated_groups):

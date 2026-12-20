@@ -46,16 +46,14 @@ class SavedBatchRepository:
         with open(self.data_file, "w", encoding="utf-8") as f:
             json.dump(serialized, f, indent=4)
 
-    def save_batch(self, name: str, action_ids: List[str]) -> SavedBatch:
-        """Creates a new saved batch, or overwrites the existing one with the
-        same name (case-insensitive) if there is one - saving again under an
-        existing name is the v1 "edit" path, rather than a separate rename/
-        edit flow. Returns the resulting SavedBatch."""
+    def save_batch(self, name: str, action_ids: List[str], batch_id: Optional[str] = None) -> SavedBatch:
+        """Overwrites the saved batch with ID `batch_id` (found by ID, never
+        by name), or creates a new one when there's no `batch_id` or nothing
+        has it. Returns the resulting SavedBatch."""
         batches = self.load_batches()
-        existing = next(
-            (b for b in batches if b.name.strip().lower() == name.strip().lower()), None
-        )
+        existing = next((b for b in batches if b.id == batch_id), None) if batch_id else None
         if existing:
+            existing.name = name.strip()
             existing.action_ids = list(action_ids)
             self.save_batches(batches)
             return existing

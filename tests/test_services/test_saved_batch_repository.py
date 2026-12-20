@@ -34,17 +34,27 @@ def test_save_batch_round_trips_action_id_order(temp_saved_batch_repo: SavedBatc
     assert loaded[0].action_ids == ["a3", "a1", "a2"]
 
 
-def test_save_batch_with_existing_name_overwrites_instead_of_duplicating(
+def test_save_batch_with_an_id_overwrites_that_batch_instead_of_duplicating(
     temp_saved_batch_repo: SavedBatchRepository,
 ):
     first = temp_saved_batch_repo.save_batch("Weekly Follow-ups", ["a1"])
-    second = temp_saved_batch_repo.save_batch("weekly follow-ups", ["a2", "a3"])  # case-insensitive match
+    second = temp_saved_batch_repo.save_batch("Weekly Follow-ups", ["a2", "a3"], batch_id=first.id)
 
-    assert second.id == first.id  # same batch, not a new one
+    assert second.id == first.id  # same batch, found by its ID
 
     loaded = temp_saved_batch_repo.load_batches()
     assert len(loaded) == 1
     assert loaded[0].action_ids == ["a2", "a3"]
+
+
+def test_save_batch_never_finds_a_batch_by_name(temp_saved_batch_repo: SavedBatchRepository):
+    """Without an ID it's a new batch, even with a name already in use:
+    saved records are only ever found by ID (developer, 2026-12-20)."""
+    first = temp_saved_batch_repo.save_batch("Weekly", ["a1"])
+    second = temp_saved_batch_repo.save_batch("Weekly", ["a2"])
+
+    assert second.id != first.id
+    assert len(temp_saved_batch_repo.load_batches()) == 2
 
 
 def test_save_batch_with_different_name_creates_a_second_batch(temp_saved_batch_repo: SavedBatchRepository):

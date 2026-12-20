@@ -75,10 +75,11 @@ def test_handle_add_action_clicked_reads_nav_panel_group():
     controller = _runs_synchronously(MagicMock())
     controller.groups = [MagicMock(name="Group 1")]
     
-    # Mock nav_panel and its group dropdown selection
+    # Mock nav_panel and its selected group's ID
     mock_nav_panel = MagicMock()
-    mock_nav_panel.group_dropdown.get.return_value = "Selected Group Name"
+    mock_nav_panel.selected_group_id.return_value = "G-SELECTED"
     controller.nav_panel = mock_nav_panel
+    controller._active_group_id = AppController._active_group_id.__get__(controller, AppController)
 
     handle_add_action = AppController.handle_add_action_clicked.__get__(controller, AppController)
 
@@ -88,7 +89,7 @@ def test_handle_add_action_clicked_reads_nav_panel_group():
     # Assert
     controller.switch_workspace_view.assert_called_once()
     _, kwargs = controller.switch_workspace_view.call_args
-    assert kwargs["initial_group_name"] == "Selected Group Name"
+    assert kwargs["initial_group_id"] == "G-SELECTED"
 
 
 @patch("src.controllers.app_controller.messagebox.showinfo")
@@ -114,7 +115,7 @@ def test_save_action_sets_welcome_action_id(mock_ctk, mock_init_views, mock_refr
     action_data = {
         "id": "ACT-100",
         "name": "Welcome Action",
-        "group_name": "Test Group",
+        "group_id": group.id,
         "is_welcome_email": True
     }
 
@@ -141,7 +142,7 @@ def test_save_action_unchecking_clears_welcome_action_id(
     action_data = {
         "id": "ACT-100",
         "name": "Welcome Action",
-        "group_name": "Test Group",
+        "group_id": group.id,
         "is_welcome_email": False
     }
 
@@ -169,7 +170,7 @@ def test_save_action_replaces_existing_welcome_action_confirmed(
     action_data = {
         "id": "ACT-200",
         "name": "New Welcome Action",
-        "group_name": "Test Group",
+        "group_id": group.id,
         "is_welcome_email": True
     }
 
@@ -197,7 +198,7 @@ def test_save_action_replaces_existing_welcome_action_cancelled(
     action_data = {
         "id": "ACT-200",
         "name": "New Welcome Action",
-        "group_name": "Test Group",
+        "group_id": group.id,
         "is_welcome_email": True
     }
 
@@ -233,7 +234,7 @@ def test_delete_group_cascades_to_its_actions(
 
     controller.nav_panel = MagicMock()
 
-    controller.handle_delete_group(group.name)
+    controller.handle_delete_group(group.id)
 
     remaining_action_ids = {a.id for a in controller.action_repo.load_actions()}
     assert doomed_action.id not in remaining_action_ids
@@ -253,7 +254,7 @@ def test_handle_rename_group_refuses_to_edit_general(mock_showwarning, mock_ctk,
     controller = AppController()
     controller.groups = [Group(name="General", group_id="G1")]
 
-    controller.handle_rename_group("General")
+    controller.handle_rename_group("G1")
 
     mock_showwarning.assert_called_once()
 
@@ -268,7 +269,7 @@ def test_handle_rename_group_reports_a_missing_group_without_opening_a_dialog(
     controller = AppController()
     controller.groups = []  # the requested group doesn't exist
 
-    controller.handle_rename_group("Nonexistent Group")
+    controller.handle_rename_group("no-such-id")
 
     mock_showerror.assert_called_once()
 
@@ -332,14 +333,14 @@ def test_handle_send_ad_hoc_email_shows_results_window_on_failures(mock_modal, m
 def test_handle_run_action_opens_review_dialog_with_matches_then_runs_on_confirm(mock_modal, mock_showinfo):
     controller = _runs_synchronously(MagicMock())
     action = Action(name="Welcome Action", group_id="G1", is_email=True, email_subject="Welcome!")
-    controller.scenarios_raw = {"Welcome Action": action}
+    controller.scenarios_raw = {action.id: action}
     controller.action_runner.get_matching_students.return_value = ["s1", "s2"]
     controller.template_repo.get_by_id.return_value = None
     controller.action_runner.run.return_value = ActionRunSummary()
-    controller.nav_panel.group_dropdown.get.return_value = "D424"
+    controller._group_name.return_value = "D424"  # the nav group's name, for the log
 
     handle_run_action = AppController.handle_run_action.__get__(controller, AppController)
-    handle_run_action("Welcome Action")
+    handle_run_action(action.id)
 
     controller.action_runner.run.assert_not_called()
     mock_modal.assert_called_once()
@@ -362,13 +363,13 @@ def test_handle_run_action_opens_review_dialog_with_matches_then_runs_on_confirm
 def test_handle_run_action_non_email_action_does_not_pass_content_overrides(mock_modal, mock_showinfo):
     controller = _runs_synchronously(MagicMock())
     action = Action(name="Text Only", group_id="G1", is_email=False, is_text=True)
-    controller.scenarios_raw = {"Text Only": action}
+    controller.scenarios_raw = {action.id: action}
     controller.action_runner.get_matching_students.return_value = ["s1"]
     controller.action_runner.run.return_value = ActionRunSummary()
-    controller.nav_panel.group_dropdown.get.return_value = "General"
+    controller._group_name.return_value = "General"
 
     handle_run_action = AppController.handle_run_action.__get__(controller, AppController)
-    handle_run_action("Text Only")
+    handle_run_action(action.id)
 
     _, kwargs = mock_modal.call_args
     assert kwargs["is_email"] is False

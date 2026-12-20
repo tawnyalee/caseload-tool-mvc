@@ -205,17 +205,37 @@ class DashboardView(ctk.CTkFrame):
             anchor="w", padx=20, pady=(10, 5)
         )
 
+        # Insert Field on every note field, with course resources, so the
+        # note can record which resources were sent (developer, 2026-12-20).
         ctk.CTkLabel(c, text="Enter Subject Line for Note:").pack(anchor="w", padx=20, pady=(0, 2))
-        self.adhoc_note_subject = ctk.CTkEntry(c, placeholder_text="Note Subject", width=320)
-        self.adhoc_note_subject.pack(anchor="w", padx=20, pady=(0, 5))
+        note_subject_row = ctk.CTkFrame(c, fg_color="transparent")
+        note_subject_row.pack(anchor="w", padx=20, pady=(0, 5))
+        self.adhoc_note_subject = ctk.CTkEntry(note_subject_row, placeholder_text="Note Subject", width=320)
+        self.adhoc_note_subject.pack(side="left")
+        self.adhoc_note_subject_merge_field_menu = create_merge_field_menu(
+            note_subject_row, self.adhoc_note_subject, include_resources=True
+        )
+        self.adhoc_note_subject_merge_field_menu.pack(side="left", padx=(5, 0))
 
-        ctk.CTkLabel(c, text="Enter Body of Note:").pack(anchor="w", padx=20, pady=(0, 2))
+        note_body_label_row = ctk.CTkFrame(c, fg_color="transparent")
+        note_body_label_row.pack(fill="x", padx=20, pady=(0, 2))
+        ctk.CTkLabel(note_body_label_row, text="Enter Body of Note:").pack(side="left")
         self.adhoc_note_body = ctk.CTkTextbox(c, height=60)
         self.adhoc_note_body.pack(fill="x", padx=20, pady=(0, 5))
+        self.adhoc_note_body_merge_field_menu = create_merge_field_menu(
+            note_body_label_row, self.adhoc_note_body, include_resources=True
+        )
+        self.adhoc_note_body_merge_field_menu.pack(side="left", padx=(10, 0))
 
         ctk.CTkLabel(c, text="Enter Follow-up Note for Main Roster View:").pack(anchor="w", padx=20, pady=(0, 2))
-        self.adhoc_followup_note = ctk.CTkEntry(c, placeholder_text="Follow-up Note", width=320)
-        self.adhoc_followup_note.pack(anchor="w", padx=20, pady=(0, 10))
+        followup_row = ctk.CTkFrame(c, fg_color="transparent")
+        followup_row.pack(anchor="w", padx=20, pady=(0, 10))
+        self.adhoc_followup_note = ctk.CTkEntry(followup_row, placeholder_text="Follow-up Note", width=320)
+        self.adhoc_followup_note.pack(side="left")
+        self.adhoc_followup_merge_field_menu = create_merge_field_menu(
+            followup_row, self.adhoc_followup_note, include_resources=True
+        )
+        self.adhoc_followup_merge_field_menu.pack(side="left", padx=(5, 0))
 
         self.btn_send_all = ctk.CTkButton(
             c, text="📤 Send Email to All Students", height=40,
