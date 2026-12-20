@@ -133,7 +133,7 @@ There are six ways to send. Every one shows you exactly who will be contacted fi
 - **🎯 Send Task Emails** (Dashboard) — emails students who just passed a task, using your course settings.
 - **🎓 Send OA Emails** (Dashboard) — emails students who passed an OA and closes their Essential Action with a note.
 - **🗂️ Run Action Batch** (Dashboard) — runs several Actions in an order you choose. **💾 Save Batch** keeps a combination you use often; pick it later from **Saved Batches**. The list also offers **Dashboard — Welcome Emails**, **Dashboard — Task Emails** and **Dashboard — OA Emails**, which do exactly what their Dashboard buttons do. Task Emails uses the Dashboard's **Days to look back** box. You review everything in one window before anything sends: each section shows the email its first student gets, starting with the saved email's name, so you can check it's the right one.
-- **📤 Send Email to All Students** (Dashboard) — a one-off email, such as a class cancellation, with an optional note.
+- **📤 Send Email to All Students** (Dashboard, **📢 Ad-hoc Email** section) — a one-off email, such as a class cancellation, with an optional note. To reach only some students, click **➕ Add Filter Rule** above **Subject** and choose filters, the same ones Actions use (for example Course Code, plus a task or OA status). With no filters it goes to everyone on the roster. Before the review window, a pop-up lists the filters you chose. The filters clear after each use, whether you send or cancel.
 
 ### The review window
 
@@ -173,7 +173,7 @@ Texting is **new and still being tested**. When an Action has **Send Text** chec
 - **The app schedules each text itself.** It fills in the students, message, name, date and time, then clicks **Schedule**. If Mongoose doesn't close the form afterward, those texts are listed as failed, with a screenshot, so you can check them in Mongoose.
 - The **Text Subject** becomes the text's **Message Name** in Mongoose. Fields like **{{student_name}}** work in the text and its subject.
 - A text can be at most **150 characters**. The Action shows a live count, and Save Action refuses a longer one. Fields like {{student_name}} count as written, so leave some room: if a filled-in text comes out over 150, that student is skipped and listed in the results.
-- A student is **skipped and listed** in the results when the app can't place them safely: no texting ID (try **↻ Refresh Caseload**), no time zone, or not found in that course's Mongoose department (for example, they opted out). The app searches for each student for up to 30 seconds, and twice, before deciding they aren't there. The rest of the class still gets the message. Text those students by hand if needed.
+- A student is **skipped and listed** in the results when the app can't place them safely: no texting ID (try **↻ Refresh Caseload**), no time zone, or not found in that course's Mongoose department (for example, they opted out). The app searches for each student for up to 30 seconds, and twice, before deciding they aren't there. Every other step in Mongoose also gets up to 30 seconds. The rest of the class still gets the message. Text those students by hand if needed.
 - Texts never write a Salesforce note — Mongoose notes them itself.
 - The app finishes every student's email and note first, across a whole batch. Only then does it open Mongoose for the texts, one message per course. A text problem can't stop an email or a note. If Mongoose can't be opened, those texts are listed as skipped.
 

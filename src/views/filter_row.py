@@ -9,6 +9,7 @@ MultiSelectEntry popup checkbox picker for IsOneOf (see
 docs/filter_engine_requirements.md), or nothing at all for
 IsEmpty/IsNotEmpty.
 """
+import re
 from typing import Callable, Dict, List, Optional
 
 import customtkinter as ctk
@@ -194,3 +195,62 @@ class FilterRow(ctk.CTkFrame):
             return None
         condition["value"] = value
         return condition
+
+
+def live_field_values(field_name: str, groups, student_provider) -> List[str]:
+    """The sorted, deduplicated, non-blank values currently in the roster for
+    `field_name`: what a live field's multi-select options are built from.
+    Course codes also include every course configured in Settings, so that
+    dropdown works before the roster loads (first session, or not logged
+    in). Shared by the Action screen and the Dashboard's Ad-hoc Email."""
+    values = set()
+    if field_name == "course_code":
+        values |= {
+            g.scoped_course_code for g in (groups or [])
+            if getattr(g, "scoped_course_code", "")  # Group objects; tests may pass plain names
+        }
+    if student_provider is None:
+        return sorted(values)
+    try:
+        students = student_provider.get_students()
+    except Exception:
+        # Roster not loaded (e.g. not logged in to Salesforce): only the
+        # configured courses. Before 2026-10-22 this silently blocked
+        # opening the editor for any action with such a filter.
+        return sorted(values)
+    values |= {
+        getattr(student, field_name, "").strip()
+        for student in students
+        if getattr(student, field_name, "").strip()
+    }
+    return sorted(values)
+
+
+# How the Ad-hoc Email pop-up words each rule (developer, 2026-12-20:
+# "Field, rule, value", e.g. "Course Code is one of D424").
+_DAY_COUNT_WORDING = {
+    Operator.MORE_THAN_DAYS_AGO.value: "more than {} days ago",
+    Operator.WITHIN_NEXT_DAYS.value: "within the next {} days",
+    Operator.WITHIN_LAST_DAYS.value: "within the last {} days",
+}
+
+
+def _operator_words(operator: str) -> str:
+    """"IsOneOf" -> "is one of", "DoesNotContain" -> "does not contain"."""
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", operator).lower()
+
+
+def describe_condition(condition: Dict) -> str:
+    """One filter as words: field label, rule, value."""
+    label = field_label(condition["field"])
+    operator = condition["operator"]
+    value = condition.get("value")
+    if operator in _NO_VALUE_OPERATORS:
+        return f"{label} {_operator_words(operator)}"
+    if operator in _DAY_COUNT_WORDING:
+        return f"{label} {_DAY_COUNT_WORDING[operator].format(value)}"
+    if operator in _TWO_VALUE_OPERATORS and isinstance(value, (list, tuple)) and len(value) == 2:
+        return f"{label} between {value[0]} and {value[1]}"
+    if isinstance(value, (list, tuple)):
+        value = " or ".join(str(v) for v in value)
+    return f"{label} {_operator_words(operator)} {value}"

@@ -65,3 +65,19 @@ def test_nobody_after_both_searches_is_skipped_with_a_message_that_says_so():
 
     assert str(caught.value) == NOT_FOUND_TEXT
     assert "30 seconds" in NOT_FOUND_TEXT and "searched 2 times" in NOT_FOUND_TEXT
+
+
+def test_each_texting_step_waits_30_seconds():
+    """A live welcome run on v0.1.15 (2026-12-20) failed about half its texts
+    on "Timeout 10000ms exceeded" waiting for the message box."""
+    from src.services.mongoose_compose import STEP_TIMEOUT_MS, click, set_message
+
+    assert STEP_TIMEOUT_MS == 30_000
+    page = MagicMock()
+    set_message(page, "Hi")  # clicks the message box, then types
+    area = page.get_by_test_id.return_value.get_by_test_id.return_value
+    assert area.click.call_args.kwargs["timeout"] == 30_000
+
+    locator = MagicMock()
+    click(locator, MagicMock())
+    assert locator.click.call_args.kwargs["timeout"] == 30_000

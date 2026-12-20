@@ -181,3 +181,14 @@ def test_day_count_operators_show_a_number_box_not_a_date_picker(ctk_root):
         _select_operator(row, operator)
         row._value_widgets[0].insert(0, "3")
         assert row.to_condition() == {"field": "latest_task_date", "operator": operator, "value": "3"}
+
+
+def test_filters_read_as_field_rule_value():
+    from src.views.filter_row import describe_condition
+
+    assert describe_condition({"field": "course_code", "operator": "IsOneOf", "value": ["D424", "C769"]}) \
+        == "Course Code is one of D424 or C769"
+    assert describe_condition({"field": "course_followup_note", "operator": "IsEmpty"}) == "Follow-up Note is empty"
+    assert describe_condition({"field": "latest_task_date", "operator": "WithinLastDays", "value": "3"}).endswith(
+        "within the last 3 days"
+    )

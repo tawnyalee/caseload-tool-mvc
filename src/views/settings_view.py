@@ -114,17 +114,21 @@ class _GroupCard(ctk.CTkFrame):
             self.resources_frame, text="Resources — links you can add to any email from Insert Field:",
             font=ctk.CTkFont(weight="bold"), wraplength=520, justify="left",
         ).pack(anchor="w", pady=(4, 2))
+        # Shown only while there's a row: an empty CTkFrame is still 200 px
+        # tall, which left a big gap above Add Resource (developer, 2026-12-20).
         self.resource_rows_frame = ctk.CTkFrame(self.resources_frame, fg_color="transparent")
-        self.resource_rows_frame.pack(fill="x")
         self._resource_rows: List[dict] = []
+        self.add_resource_button = ctk.CTkButton(
+            self.resources_frame, text="➕ Add Resource", width=120, command=self.add_resource_row,
+        )
+        self.add_resource_button.pack(anchor="w", pady=(4, 0))
         for resource in self.group.resources:
             self.add_resource_row(resource)
-        ctk.CTkButton(
-            self.resources_frame, text="➕ Add Resource", width=120, command=self.add_resource_row,
-        ).pack(anchor="w", pady=(4, 0))
 
     def add_resource_row(self, resource: Optional[dict] = None) -> dict:
         resource = resource or {}
+        if not self._resource_rows:
+            self.resource_rows_frame.pack(fill="x", before=self.add_resource_button)
         frame = ctk.CTkFrame(self.resource_rows_frame, fg_color="transparent")
         frame.pack(fill="x", pady=2)
         title_entry = ctk.CTkEntry(frame, width=200, placeholder_text="Title, e.g. Task 3 Guide")
@@ -144,6 +148,8 @@ class _GroupCard(ctk.CTkFrame):
     def _remove_resource_row(self, row: dict) -> None:
         row["frame"].destroy()
         self._resource_rows.remove(row)
+        if not self._resource_rows:
+            self.resource_rows_frame.pack_forget()
 
     def _read_resources(self) -> List[dict]:
         return clean_resources([

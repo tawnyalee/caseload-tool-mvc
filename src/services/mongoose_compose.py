@@ -50,6 +50,13 @@ def _noop(_message: str) -> None:
     pass
 
 
+# How long one texting step (a click, the message box appearing, the
+# department switch) may take. Was 10 s: a live welcome run on v0.1.15
+# (2026-12-20) failed about half its texts on "Timeout 10000ms exceeded"
+# waiting for the message box; the developer chose 30 s.
+STEP_TIMEOUT_MS = 30_000
+
+
 def wait_for_loader(page, timeout_ms: int = 20_000) -> None:
     try:
         page.locator("#cw_loader").wait_for(state="hidden", timeout=timeout_ms)
@@ -57,7 +64,7 @@ def wait_for_loader(page, timeout_ms: int = 20_000) -> None:
         pass
 
 
-def click(locator, page, timeout_ms: int = 10_000) -> None:
+def click(locator, page, timeout_ms: int = STEP_TIMEOUT_MS) -> None:
     """Clicks after the loading overlay clears, once more if the overlay
     popped up during the first click (a known Mongoose cold-start issue)."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
@@ -88,7 +95,7 @@ def department_matches(shown: str, course_code: str) -> bool:
     return bool(words) and words[0].lower() == course_code.strip().lower()
 
 
-def switch_department(page, course_code: str, timeout_ms: int = 10_000) -> None:
+def switch_department(page, course_code: str, timeout_ms: int = STEP_TIMEOUT_MS) -> None:
     from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
     if department_matches(current_department(page), course_code):

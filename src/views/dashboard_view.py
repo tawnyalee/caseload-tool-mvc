@@ -3,6 +3,7 @@ import customtkinter as ctk
 import tkinter.messagebox as messagebox
 from src.services import html_richtext as rt
 from src.services.outlook_signature_provider import NO_SIGNATURES_FOUND, get_signature_names_or_fallback
+from src.views.filter_row import FilterRow, describe_condition, live_field_values
 from src.views.merge_field_picker import create_merge_field_menu
 
 OA_DIRECT_SAVE_WARNING = (
@@ -128,8 +129,9 @@ class DashboardView(ctk.CTkFrame):
 
         self._build_divider()
 
-        # --- Section 4: Send Email to All Students (inline, not a modal) ---
-        self._build_section_header("📢 Send Email to All Students")
+        # --- Section 4: Ad-hoc Email (inline, not a modal; renamed from
+        # "Send Email to All Students" by the developer, 2026-12-20) ---
+        self._build_section_header("📢 Ad-hoc Email")
         signature_provider = getattr(controller, "signature_provider", None)
         self._build_ad_hoc_email_section(get_signature_names_or_fallback(signature_provider))
 
@@ -146,6 +148,7 @@ class DashboardView(ctk.CTkFrame):
 
     def _build_ad_hoc_email_section(self, signature_names) -> None:
         c = self.scrollable_container
+        self._build_ad_hoc_filters(c)
 
         ctk.CTkLabel(c, text="Subject", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=20, pady=(0, 2))
         subject_row = ctk.CTkFrame(c, fg_color="transparent")
@@ -220,6 +223,53 @@ class DashboardView(ctk.CTkFrame):
         )
         self.btn_send_all.pack(anchor="w", padx=20, pady=(0, 20))
 
+    def _build_ad_hoc_filters(self, c) -> None:
+        """Right under the heading, above Subject (developer, 2026-12-20): the
+        Action screen's filter rows, to reach one class, or one class and a
+        task/OA status. Starts with only the Add button; no filters = the
+        whole roster. Cleared after each use, sent or cancelled."""
+        self.adhoc_filter_rows = []
+        filters_frame = ctk.CTkFrame(c, fg_color="transparent")
+        filters_frame.pack(fill="x", padx=20, pady=(0, 10))
+        ctk.CTkButton(
+            filters_frame, text="➕ Add Filter Rule", width=110, height=22,
+            font=ctk.CTkFont(size=11), command=self._add_adhoc_filter_row,
+        ).pack(anchor="w")
+        self.adhoc_filters_container = ctk.CTkFrame(filters_frame, fg_color="transparent")
+
+    def _add_adhoc_filter_row(self) -> FilterRow:
+        if not self.adhoc_filter_rows:
+            self.adhoc_filters_container.pack(fill="x", pady=(4, 0))  # empty, it would leave a gap
+        row = FilterRow(
+            master=self.adhoc_filters_container,
+            get_live_values=self._adhoc_live_values,
+            on_remove=self._adhoc_filter_row_removed,
+        )
+        row.pack(fill="x", pady=2)
+        self.adhoc_filter_rows.append(row)
+        return row
+
+    def _adhoc_filter_row_removed(self, row) -> None:
+        self.adhoc_filter_rows = [r for r in self.adhoc_filter_rows if r is not row]
+        if not self.adhoc_filter_rows:
+            self.adhoc_filters_container.pack_forget()
+
+    def _adhoc_live_values(self, field_name):
+        return live_field_values(
+            field_name, getattr(self.controller, "groups", []),
+            getattr(self.controller, "student_data_provider", None),
+        )
+
+    def adhoc_filters(self):
+        """The filter rows that are filled in, as filter conditions."""
+        return [cond for row in self.adhoc_filter_rows for cond in [row.to_condition()] if cond is not None]
+
+    def clear_adhoc_filters(self) -> None:
+        for row in list(self.adhoc_filter_rows):
+            row.destroy()
+        self.adhoc_filter_rows = []
+        self.adhoc_filters_container.pack_forget()
+
     # =========================================================================
     # WYSIWYG TOOLBAR (mirrors AdHocEmailModal / template editor)
     # =========================================================================
@@ -293,16 +343,25 @@ class DashboardView(ctk.CTkFrame):
             messagebox.showwarning("Validation Error", "Message body cannot be empty.")
             return
 
+        filters = self.adhoc_filters()
+        # Wording from the developer, 2026-12-20.
+        who = (
+            "EVERY student meeting filters selected: " + ", ".join(describe_condition(f) for f in filters)
+            if filters else "EVERY student on the roster"
+        )
         confirm = messagebox.askokcancel(
             "Send to All Students?",
-            f"❗ This will send this email to EVERY student on the roster.\n\n"
+            f"❗ This will send this email to {who}.\n\n"
             f"Subject: {subject}\n\nAre you sure?"
         )
+        # Filters clear after each use, sent or cancelled (developer, 2026-12-20).
+        self.clear_adhoc_filters()
         if not confirm:
             return
 
         if self.controller and hasattr(self.controller, "handle_send_ad_hoc_email"):
             self.controller.handle_send_ad_hoc_email(
+                filters=filters,
                 subject=subject,
                 body=body,
                 signature=self.adhoc_signature_dropdown.get(),

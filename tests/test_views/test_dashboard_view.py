@@ -148,3 +148,64 @@ def test_the_oa_button_warns_to_keep_direct_saves_on(ctk_root):
     texts = [w.cget("text") for w in view.scrollable_container.winfo_children() if isinstance(w, ctk.CTkLabel)]
     assert OA_DIRECT_SAVE_WARNING in texts
     assert "Save notes directly to Salesforce (faster)" in OA_DIRECT_SAVE_WARNING
+
+
+# --- Ad-hoc Email filters (developer, 2026-12-20) ---------------------------
+
+def _filled_view(ctk_root):
+    view = DashboardView(master=ctk_root, controller=MockController())
+    view.adhoc_subject.insert(0, "Check-in")
+    view.adhoc_body_text.insert("0.0", "Hi")
+    return view
+
+
+def _course_filter(view, code="D424"):
+    row = view._add_adhoc_filter_row()
+    row.select_field("course_code")
+    row.operator_dropdown.set("IsOneOf"); row._on_operator_changed("IsOneOf")
+    row._value_widgets[0].set_selected([code])
+    return row
+
+
+def test_the_section_is_called_ad_hoc_email_and_starts_with_only_the_add_button(ctk_root):
+    view = DashboardView(master=ctk_root, controller=MockController())
+    headers = [w.cget("text") for w in view.scrollable_container.winfo_children() if isinstance(w, ctk.CTkLabel)]
+    assert "📢 Ad-hoc Email" in headers and "📢 Send Email to All Students" not in headers
+    assert view.adhoc_filter_rows == [] and view.adhoc_filters() == []
+
+
+@patch("src.views.dashboard_view.messagebox.askokcancel", return_value=True)
+def test_filters_are_listed_in_the_pop_up_sent_to_the_controller_and_then_cleared(mock_confirm, ctk_root):
+    view = _filled_view(ctk_root)
+    _course_filter(view)
+
+    view.btn_send_all.invoke()
+
+    text = mock_confirm.call_args[0][1]
+    assert "This will send this email to EVERY student meeting filters selected: Course Code is one of D424." in text
+    assert view.controller.ad_hoc_calls[0]["filters"] == [
+        {"field": "course_code", "operator": "IsOneOf", "value": ["D424"]}
+    ]
+    assert view.adhoc_filter_rows == []
+
+
+@patch("src.views.dashboard_view.messagebox.askokcancel", return_value=False)
+def test_filters_clear_when_the_pop_up_is_cancelled_too(mock_confirm, ctk_root):
+    view = _filled_view(ctk_root)
+    _course_filter(view)
+
+    view.btn_send_all.invoke()
+
+    assert view.controller.ad_hoc_calls == []
+    assert view.adhoc_filter_rows == []
+
+
+@patch("src.views.dashboard_view.messagebox.askokcancel", return_value=True)
+def test_with_no_filters_the_pop_up_keeps_todays_wording(mock_confirm, ctk_root):
+    view = _filled_view(ctk_root)
+    view._add_adhoc_filter_row()  # added but left blank: filters nothing
+
+    view.btn_send_all.invoke()
+
+    assert "This will send this email to EVERY student on the roster." in mock_confirm.call_args[0][1]
+    assert view.controller.ad_hoc_calls[0]["filters"] == []

@@ -33,6 +33,7 @@ from src.services.essential_actions import PlaywrightEssentialActions, TestModeE
 from src.services.essential_action_form import fill_essential_action_form
 from src.services import oa_emails
 from src.services import course_resources
+from src.services.filter_engine import matches_student
 from src.services.merge_fields import render_merge_fields
 from src.services import salesforce_browser_session
 from src.services.browser_launch import login_window, playwright_session
@@ -854,14 +855,22 @@ class AppController:
         note_subject: str = "",
         note_body: str = "",
         follow_up_note: str = "",
+        filters: Optional[List[dict]] = None,
     ) -> None:
         """Called directly by DashboardView's inline compose section (no
         modal - the email and note fields live on the dashboard itself).
         Opens the pre-send review dialog first; the actual send only
-        happens if the professor confirms it there."""
+        happens if the professor confirms it there. `filters` (the Ad-hoc
+        Email's filter rows, developer 2026-12-20) narrow who's listed there,
+        the same way an Action's filters do; none means the whole roster."""
         if self._is_busy_and_told_user() or self._caseload_missing_and_told_user():
             return
-        students = self.action_runner.student_provider.get_students()
+        filters = list(filters or [])
+        students = [
+            s for s in self.action_runner.student_provider.get_students() if matches_student(s, filters)
+        ]
+        if filters:
+            self.activity_logger.log(f"Ad-hoc email filters={filters}: {len(students)} students match")
 
         def _on_confirm(selected_ids, reviewed_subject, reviewed_body):
             self._log_review_choice(

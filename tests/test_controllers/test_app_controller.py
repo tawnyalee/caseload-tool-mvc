@@ -1522,3 +1522,18 @@ def test_saving_settings_keeps_each_courses_resources(_box):
 
     assert group.resources == resources
     controller.group_repo.save_groups.assert_called_once_with([group])
+
+
+@patch("controllers.app_controller.ReviewSendModal")
+def test_ad_hoc_email_filters_narrow_who_is_reviewed_and_none_means_everyone(mock_modal):
+    controller = _runs_synchronously(MagicMock())
+    d424 = Student(salesforce_id="SF1", first_name="A", last_name="A", email="a@example.test", course_code="D424")
+    c769 = Student(salesforce_id="SF2", first_name="B", last_name="B", email="b@example.test", course_code="C769")
+    controller.action_runner.student_provider.get_students.return_value = [d424, c769]
+    handle_send = AppController.handle_send_ad_hoc_email.__get__(controller, AppController)
+
+    handle_send(subject="S", body="B", filters=[{"field": "course_code", "operator": "IsOneOf", "value": ["D424"]}])
+    assert mock_modal.call_args.kwargs["students"] == [d424]
+
+    handle_send(subject="S", body="B")
+    assert mock_modal.call_args.kwargs["students"] == [d424, c769]

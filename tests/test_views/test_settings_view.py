@@ -330,3 +330,27 @@ def test_saved_resources_show_again_and_hide_when_not_a_course(ctk_root):
         assert not card.resources_frame.winfo_ismapped() and card.resources_frame.grid_info() == {}
     finally:
         view.destroy()
+
+
+def test_no_gap_above_add_resource_when_a_course_has_none(ctk_root):
+    """An empty CTkFrame is 200 px tall; it left a big gap between the task
+    emails and Add Resource (developer, 2026-12-20)."""
+    view = SettingsView(ctk_root, groups=[_course(3)], on_save=lambda *_: None)
+    view.pack(fill="both", expand=True)
+    try:
+        card = view.cards[0]
+        ctk_root.update()
+        assert not card.resource_rows_frame.winfo_ismapped()
+        heading_to_button = card.add_resource_button.winfo_y()
+        assert heading_to_button < 60
+
+        row = card.add_resource_row()
+        ctk_root.update()
+        assert card.resource_rows_frame.winfo_ismapped()
+        assert card.resource_rows_frame.winfo_y() < card.add_resource_button.winfo_y()  # rows sit above the button
+
+        card._remove_resource_row(row)
+        ctk_root.update()
+        assert not card.resource_rows_frame.winfo_ismapped()
+    finally:
+        view.destroy()
