@@ -440,3 +440,19 @@ def test_same_named_emails_have_different_labels_in_settings(ctk_root):
         assert card.read()["task_emails"]["1"]["template_id"] == "bbbb2"
     finally:
         view.destroy()
+
+
+def test_empty_resource_boxes_say_what_goes_in_them(ctk_root):
+    """New rows were two blank boxes nobody could tell apart (developer, 2026-12-20)."""
+    view = SettingsView(ctk_root, groups=[_course(3)], on_save=lambda *_: None)
+    try:
+        card = view.cards[0]
+        row = card.add_resource_row()
+        assert row["title"]._entry.get() == "Enter Title of Resource"  # the hint on screen
+        assert row["url"]._entry.get() == "Enter URL of Resource"
+        assert row["title"].get() == "" and card.read()["resources"] == []  # hints are never saved
+
+        saved = card.add_resource_row({"id": "abc123", "title": "Guide", "url": "http://example.test"})
+        assert (saved["title"].get(), saved["url"].get()) == ("Guide", "http://example.test")
+    finally:
+        view.destroy()

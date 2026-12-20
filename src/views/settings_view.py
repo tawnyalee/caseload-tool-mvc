@@ -115,7 +115,7 @@ class _GroupCard(ctk.CTkFrame):
         self.resources_frame = ctk.CTkFrame(self, fg_color="transparent")
         self.resources_frame.grid(row=6, column=0, columnspan=3, sticky="ew", padx=12, pady=(0, 10))
         ctk.CTkLabel(
-            self.resources_frame, text="Resources — links you can add to any email from Insert Field:",
+            self.resources_frame, text="Resources — links you can add to any email or note from Insert Field:",
             font=ctk.CTkFont(weight="bold"), wraplength=520, justify="left",
         ).pack(anchor="w", pady=(4, 2))
         # Shown only while there's a row: an empty CTkFrame is still 200 px
@@ -135,12 +135,16 @@ class _GroupCard(ctk.CTkFrame):
             self.resource_rows_frame.pack(fill="x", before=self.add_resource_button)
         frame = ctk.CTkFrame(self.resource_rows_frame, fg_color="transparent")
         frame.pack(fill="x", pady=2)
-        title_entry = ctk.CTkEntry(frame, width=200, placeholder_text="Title, e.g. Task 3 Guide")
-        title_entry.insert(0, resource.get("title", ""))
+        # The hint inside each box is its only label (developer, 2026-12-20).
+        # Never insert an empty value: insert(0, "") erases a CTkEntry's hint,
+        # which left two blank boxes nobody could tell apart.
+        title_entry = ctk.CTkEntry(frame, width=200, placeholder_text="Enter Title of Resource")
         title_entry.pack(side="left", padx=(10, 4))
-        url_entry = ctk.CTkEntry(frame, width=300, placeholder_text="http:// or https://...")
-        url_entry.insert(0, resource.get("url", ""))
+        url_entry = ctk.CTkEntry(frame, width=300, placeholder_text="Enter URL of Resource")
         url_entry.pack(side="left", padx=4)
+        for entry, value in ((title_entry, resource.get("title")), (url_entry, resource.get("url"))):
+            if value:
+                entry.insert(0, value)
         row = {"id": resource.get("id") or new_resource_id(), "title": title_entry, "url": url_entry, "frame": frame}
         ctk.CTkButton(
             frame, text="✖ Remove", width=80, fg_color="transparent", border_width=1,
